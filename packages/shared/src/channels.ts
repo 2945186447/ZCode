@@ -22,7 +22,11 @@ import type {
   WebRemoteControlRendererActionResult,
 } from "#src/web-remote-relay/index.js";
 import type { AppSettings, Locale } from "./protocol.js";
-import type { StorageCleanRequest, StorageCleanResult, StorageUsageSnapshot } from "./storage.js";
+import type {
+  StorageCleanRequest,
+  StorageCleanResult,
+  StorageUsageSnapshot,
+} from "./storage.js";
 import type {
   ArmsCustomEventPayload,
   ConfigureFinalArmsCustomEventE2ERequest,
@@ -176,6 +180,7 @@ export const ServiceChannels = {
   /** ZCode 客户端场景配置服务 */
   ClientScenes: "client-scenes",
   CloudContent: "cloud-content",
+  RuoyiAuth: "ruoyi-auth",
   MarketingTouch: "marketing-touch",
   /** 桌面 Host 的语音输入：连接 zcode-server ASR（docs/chat/composer-voice-input.md，仅本机 base 连接） */
   VoiceInput: "voice-input",
@@ -223,7 +228,8 @@ export const ServiceChannels = {
   OnboardingRecord: "onboarding-record",
 } as const;
 
-export type ServiceChannelName = (typeof ServiceChannels)[keyof typeof ServiceChannels];
+export type ServiceChannelName =
+  (typeof ServiceChannels)[keyof typeof ServiceChannels];
 
 // ============================================================================
 // 平台频道 —— 仅 Desktop main 进程能处理的操作（Electron IPC）
@@ -283,7 +289,8 @@ export const PlatformChannels = {
   /** 取消当前窗口正在进行中的远程连接 */
   CancelPendingRemoteConnection: "zcode:cancel-pending-remote-connection",
   /** Renderer → Main：绑定远程 logical session 的 canonical workspace context */
-  BindRemoteWorkspaceSessionContext: "zcode:bind-remote-workspace-session-context",
+  BindRemoteWorkspaceSessionContext:
+    "zcode:bind-remote-workspace-session-context",
   /** 为当前 workspace 开启 Web 远程控制 */
   StartWebRemoteControl: "zcode:start-web-remote-control",
   /** 关闭当前窗口的 Web 远程控制 */
@@ -291,7 +298,8 @@ export const PlatformChannels = {
   /** 查询当前窗口的 Web 远程控制状态 */
   GetWebRemoteControlStatus: "zcode:get-web-remote-control-status",
   /** Renderer → Main：OAuth 会话变化通知，不携带凭据 */
-  WebRemoteControlAuthStateChanged: "zcode:web-remote-control-auth-state-changed",
+  WebRemoteControlAuthStateChanged:
+    "zcode:web-remote-control-auth-state-changed",
   /** Main → Renderer：当前窗口 Web 远程控制状态变化 */
   WebRemoteControlStatusChanged: "zcode:web-remote-control-status-changed",
   /** 释放当前窗口里的远程 session */
@@ -317,7 +325,8 @@ export const PlatformChannels = {
   /** Renderer → Main：同步当前窗口可供 Web 远程控制切换的 workspace */
   SyncWebRemoteControlWorkspaces: "zcode:sync-web-remote-control-workspaces",
   /** Main → Renderer：手机端请求重连当前窗口里的远程 workspace */
-  WebRemoteControlReconnectWorkspace: "zcode:web-remote-control-reconnect-workspace",
+  WebRemoteControlReconnectWorkspace:
+    "zcode:web-remote-control-reconnect-workspace",
   /** Main → Renderer：手机请求置顶/归档任务或新建本地项目，Renderer 按侧栏同一路径执行 */
   WebRemoteControlRendererAction: "zcode:web-remote-control-renderer-action",
   /** Renderer → Main：同步当前窗口的未读 task 数 */
@@ -349,11 +358,14 @@ export const PlatformChannels = {
   /** Main → Renderer：Agent 设置/重置目标 tab viewport */
   BrowserViewViewportChanged: "zcode:browser-view-viewport-changed",
   /** Main → Renderer：截图前请求 owner renderer 准备后台 guest 合成表面。 */
-  BrowserViewScreenshotSurfacePrepare: "zcode:browser-view-screenshot-surface-prepare",
+  BrowserViewScreenshotSurfacePrepare:
+    "zcode:browser-view-screenshot-surface-prepare",
   /** Renderer → Main：目标 guest 连续两个 animation frame 的 viewport 已稳定。 */
-  BrowserViewScreenshotSurfaceReady: "zcode:browser-view-screenshot-surface-ready",
+  BrowserViewScreenshotSurfaceReady:
+    "zcode:browser-view-screenshot-surface-ready",
   /** Main → Renderer：截图结束或准备失败，释放临时后台合成层。 */
-  BrowserViewScreenshotSurfaceRelease: "zcode:browser-view-screenshot-surface-release",
+  BrowserViewScreenshotSurfaceRelease:
+    "zcode:browser-view-screenshot-surface-release",
   /** Main → Renderer：agent close 命令 detach 受控 guest 后，通知 renderer 卸载对应 tab */
   BrowserViewCloseTab: "zcode:browser-view-close-tab",
   /** Main → Renderer：预算淘汰时卸载 guest，但保留 logical tab shell。 */
@@ -426,7 +438,8 @@ export const PlatformChannels = {
    * 在 dragstart 里就收窗：startDrag 只是把 drag session 交给 OS，非阻塞，drag source
    * 立刻消失可能打断正在进行的拖拽。
    */
-  NotifyCuaHelperPermissionDragEnded: "zcode:notify-cua-helper-permission-drag-ended",
+  NotifyCuaHelperPermissionDragEnded:
+    "zcode:notify-cua-helper-permission-drag-ended",
   /** Renderer → Main：上报 OAuth state 用于 deep link 路由 */
   OAuthRegisterState: "zcode:oauth-register-state",
   /** Main → Renderer：转发 deep link URL */
@@ -448,7 +461,8 @@ export const PlatformChannels = {
   /** Renderer → Main：读取 Renderer 用户操作 Trace 灰度配置。 */
   GetRendererActionTraceConfig: "zcode:get-renderer-action-trace-config",
   /** Main → Renderer：Renderer 用户操作 Trace 灰度配置变化。 */
-  RendererActionTraceConfigChanged: "zcode:renderer-action-trace-config-changed",
+  RendererActionTraceConfigChanged:
+    "zcode:renderer-action-trace-config-changed",
   /** Renderer → Main：发送已结束的 ui_action batch。 */
   ReportRendererActionTraceBatch: "zcode:report-renderer-action-trace-batch",
   /** Renderer → Main：主窗口 renderer 每 60 秒的 heap 读数，单向 send，不需要回执。 */
@@ -459,7 +473,8 @@ export const PlatformChannels = {
   /** E2E preload → Main：清空 sendCustom 最终参数的内存 ring。 */
   ClearFinalArmsCustomEventsE2E: "zcode:e2e:clear-final-arms-custom-events",
   /** E2E preload → Main：配置只针对目标 event name 的真实网络抑制。 */
-  ConfigureFinalArmsCustomEventsE2E: "zcode:e2e:configure-final-arms-custom-events",
+  ConfigureFinalArmsCustomEventsE2E:
+    "zcode:e2e:configure-final-arms-custom-events",
   /** Renderer → Main：触发任务完成/失败的系统通知 */
   ShowTaskNotification: "zcode:show-task-notification",
   /** Main → Preload：通知 renderer 播放任务通知提示音 */
@@ -509,19 +524,24 @@ export const PlatformChannels = {
   /** Renderer → Main：读取浏览器扩展连接器状态（设置页「浏览器控制 → 默认浏览器」）。 */
   GetChromeExtensionBridgeStatus: "zcode:get-chrome-extension-bridge-status",
   /** Main → Renderer：Chrome 扩展连接或断开后推送最新状态。 */
-  ChromeExtensionBridgeStatusChanged: "zcode:chrome-extension-bridge-status-changed",
+  ChromeExtensionBridgeStatusChanged:
+    "zcode:chrome-extension-bridge-status-changed",
   /** Renderer → Main：同步随包扩展到稳定目录并在文件管理器中打开。 */
   OpenChromeExtensionDirectory: "zcode:open-chrome-extension-directory",
   /** Renderer → Main：打开所选浏览器的扩展页；macOS 直接打开，其他平台复制地址。 */
   OpenBrowserExtensionsPage: "zcode:open-browser-extensions-page",
   /** Renderer → Main：读取内置浏览器站点权限记录（设置页「网站权限」） */
-  GetEmbeddedBrowserSitePermissions: "zcode:get-embedded-browser-site-permissions",
+  GetEmbeddedBrowserSitePermissions:
+    "zcode:get-embedded-browser-site-permissions",
   /** Renderer → Main：修改/删除单条站点权限（state="ask" 表示删除） */
-  SetEmbeddedBrowserSitePermission: "zcode:set-embedded-browser-site-permission",
+  SetEmbeddedBrowserSitePermission:
+    "zcode:set-embedded-browser-site-permission",
   /** Renderer → Main：清空全部站点权限记录 */
-  ClearEmbeddedBrowserSitePermissions: "zcode:clear-embedded-browser-site-permissions",
+  ClearEmbeddedBrowserSitePermissions:
+    "zcode:clear-embedded-browser-site-permissions",
   /** Renderer → Main：重置单个站点的全部权限记录（站点权限设置标签页「重置」） */
-  ResetEmbeddedBrowserSitePermission: "zcode:reset-embedded-browser-site-permission",
+  ResetEmbeddedBrowserSitePermission:
+    "zcode:reset-embedded-browser-site-permission",
   /** Main → Renderer：通知有新版本已下载完毕，可以重启安装 */
   UpdateReady: "zcode:update-ready",
   /** Main → Renderer：用户手动点击"检查更新"后的结果反馈（toast 用） */
@@ -539,7 +559,8 @@ export const PlatformChannels = {
   /** Renderer → Main：读取自动更新偏好 */
   GetAutoUpdatePreferences: "zcode:get-auto-update-preferences",
   /** Renderer → Main：写入“自动下载并安装更新”偏好 */
-  SetAutoDownloadAndInstallUpdates: "zcode:set-auto-download-and-install-updates",
+  SetAutoDownloadAndInstallUpdates:
+    "zcode:set-auto-download-and-install-updates",
   /** Renderer → Main：查询桌面端正在运行的会话数量 */
   GetDesktopSessionActivity: "zcode:get-desktop-session-activity",
   /** Renderer → Main：读取当前窗口页面缩放档位 */
@@ -586,7 +607,8 @@ export const PlatformChannels = {
   GetDeviceId: "zcode:get-device-id",
 } as const;
 
-export type PlatformChannelName = (typeof PlatformChannels)[keyof typeof PlatformChannels];
+export type PlatformChannelName =
+  (typeof PlatformChannels)[keyof typeof PlatformChannels];
 
 // ============================================================================
 // 内置 WebView 频道 —— 固定 guest preload ↔ embedder renderer
@@ -754,7 +776,8 @@ export const HostMessageTypes = {
   /** main → host：Chrome 扩展 backend 列表变化（完整快照，Host 用于 interaction/browserList） */
   BrowserExtensionBackendsChanged: "browser-extension-backends-changed",
   /** main → host：本地视频 canonical path 授权结果 */
-  LocalMediaPreviewPathAuthorizeResult: "local-media-preview-path-authorize-result",
+  LocalMediaPreviewPathAuthorizeResult:
+    "local-media-preview-path-authorize-result",
   /** main → host：插件 UI 沙箱登记结果（PluginSandboxRegisterResultPayload） */
   PluginSandboxRegisterResult: "plugin-sandbox-register-result",
   /** Main → Host：全局前台 ZCode 窗口派生的 producer focus fact。 */
@@ -876,7 +899,8 @@ export const HostResponseTypes = {
   /** host → main：执行一条 browser-use 命令（main 用 WebContentsView+CDP 执行，按 requestId 关联） */
   BrowserExecuteRequest: "browser-execute-request",
   /** host → main：请求授权 Agent 已精确校验的本地视频路径 */
-  LocalMediaPreviewPathAuthorizeRequest: "local-media-preview-path-authorize-request",
+  LocalMediaPreviewPathAuthorizeRequest:
+    "local-media-preview-path-authorize-request",
   /** host → main：登记已校验的插件 UI HTML 与 CSP，换取 sandbox 句柄（PluginSandboxRegisterRequestPayload） */
   PluginSandboxRegisterRequest: "plugin-sandbox-register-request",
   /** host → main：RPC 网络遥测批次（channel.command 成功率/耗时） */

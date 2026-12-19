@@ -4,8 +4,20 @@
  *
  * 通过 useOAuth hook 驱动 OAuth 流程。
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { LoaderCircle, TriangleAlertIcon } from "lucide-react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import {
+  LoaderCircle,
+  TriangleAlertIcon,
+  EyeIcon,
+  EyeOffIcon,
+} from "lucide-react";
 import {
   type OAuthProviderMeta,
   BIGMODEL_PROVIDER_ID,
@@ -22,12 +34,13 @@ import {
 } from "@zcode/shared/test-ids";
 import { Alert, AlertDescription } from "./components/ui/alert.js";
 import { Button } from "./components/ui/button.js";
-import { ZCodeAboutLogo } from "@/components/ui/ZCodeAboutLogo.js";
+import { Input } from "./components/ui/input.js";
 import { useOAuth } from "./hooks/useOAuth.js";
 import { usePlatform } from "./hooks/usePlatform.js";
 import { useZCodeIntl } from "./i18n/IntlProvider.js";
 import { LoginApiKeyForm } from "./login/LoginApiKeyForm.js";
 import { ThemeHeroVisual } from "./openWorkspacePageThemeHero.js";
+import { useServices } from "./hooks/useServices.js";
 import { useZCodeStore } from "./store/StoreProvider.js";
 import { DesktopOverlayWindowControls } from "@/DesktopOverlayWindowControls.js";
 import { toast } from "@/components/ui/toast.js";
@@ -50,7 +63,8 @@ export function CredentialStoreRecovery({
 }) {
   const { intl } = useZCodeIntl();
   const [confirming, setConfirming] = useState(false);
-  const text = (id: Parameters<typeof intl.formatMessage>[0]["id"]) => intl.formatMessage({ id });
+  const text = (id: Parameters<typeof intl.formatMessage>[0]["id"]) =>
+    intl.formatMessage({ id });
   return (
     <main
       data-testid="credential-store-recovery"
@@ -58,7 +72,9 @@ export function CredentialStoreRecovery({
     >
       <DesktopOverlayWindowControls />
       <section className="w-full max-w-md space-y-4 rounded-2xl border border-popover-border bg-background p-6 text-ui-base shadow-md">
-        <h1 className="text-ui-lg font-semibold">{text("login.credentialStore.title")}</h1>
+        <h1 className="text-ui-lg font-semibold">
+          {text("login.credentialStore.title")}
+        </h1>
         <p className="text-foreground-subtle">
           {text(
             recovery.state?.status === "recovered"
@@ -69,11 +85,18 @@ export function CredentialStoreRecovery({
           )}
         </p>
         {recovery.state?.status === "recovered" && (
-          <p className="break-all text-ui-sm text-foreground-subtle">{recovery.state.backupPath}</p>
+          <p className="break-all text-ui-sm text-foreground-subtle">
+            {recovery.state.backupPath}
+          </p>
         )}
         {recovery.failed && (
-          <Alert variant="destructive" data-testid="credential-store-recovery-error">
-            <AlertDescription>{text("login.credentialStore.failed")}</AlertDescription>
+          <Alert
+            variant="destructive"
+            data-testid="credential-store-recovery-error"
+          >
+            <AlertDescription>
+              {text("login.credentialStore.failed")}
+            </AlertDescription>
           </Alert>
         )}
         {recovery.state?.status === "corrupt" ? (
@@ -101,8 +124,12 @@ export function CredentialStoreRecovery({
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{text("login.credentialStore.restore")}</AlertDialogTitle>
-            <AlertDialogDescription>{text("login.credentialStore.confirm")}</AlertDialogDescription>
+            <AlertDialogTitle>
+              {text("login.credentialStore.restore")}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {text("login.credentialStore.confirm")}
+            </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel
@@ -150,7 +177,12 @@ export type SingleLoginRegion = "domestic" | "global";
 export function resolveLoginRegionForSystemLanguage(
   tag: string | null | undefined,
 ): SingleLoginRegion {
-  const subtags = (tag ?? "").trim().toLowerCase().replaceAll("_", "-").split("-").filter(Boolean);
+  const subtags = (tag ?? "")
+    .trim()
+    .toLowerCase()
+    .replaceAll("_", "-")
+    .split("-")
+    .filter(Boolean);
   if (subtags[0] !== "zh") return "global";
   if (subtags.includes("hant")) return "global";
   if (subtags.includes("hans")) return "domestic";
@@ -175,7 +207,7 @@ export function WelcomeScreen({ onComplete }: WelcomeScreenProps) {
             <LoginPanel active onComplete={onComplete} />
           </section>
         </div>
-        <footer className="pointer-events-none flex shrink-0 flex-col items-center gap-2 text-center text-ui-xs text-foreground-subtle">
+        {/* <footer className="pointer-events-none flex shrink-0 flex-col items-center gap-2 text-center text-ui-xs text-foreground-subtle">
           <p className="flex flex-wrap items-center justify-center gap-x-1">
             <span>{intl.formatMessage({ id: "login.agreement.prefix" })}</span>
             <button
@@ -199,7 +231,7 @@ export function WelcomeScreen({ onComplete }: WelcomeScreenProps) {
             </button>
           </p>
           <p>{intl.formatMessage({ id: "login.copyright" })}</p>
-        </footer>
+        </footer> */}
       </div>
     </main>
   );
@@ -219,7 +251,9 @@ export function shouldCompleteProviderLoginAttempt(params: {
   attempt: ActiveLoginEntryAttempt | null;
   successProvider: OAuthProviderMeta["id"] | null;
 }): boolean {
-  return !params.attempt || params.successProvider === params.attempt.providerId;
+  return (
+    !params.attempt || params.successProvider === params.attempt.providerId
+  );
 }
 
 export function shouldCompleteLoginFromExistingUser(params: {
@@ -232,6 +266,15 @@ export function shouldCompleteLoginFromExistingUser(params: {
 export function LoginPanel({ active, onComplete }: LoginPanelProps) {
   const { intl } = useZCodeIntl();
   const platform = usePlatform();
+  const { ruoyiAuthService } = useServices();
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [passwordVisible, setPasswordVisible] = useState(false);
+  const [ruoyiBusy, setRuoyiBusy] = useState(false);
+  const [ruoyiNotice, setRuoyiNotice] = useState<{
+    kind: "success" | "error";
+    message: string;
+  } | null>(null);
   const {
     startLogin,
     cancel,
@@ -248,11 +291,17 @@ export function LoginPanel({ active, onComplete }: LoginPanelProps) {
   const oauthError = useZCodeStore((s) => s.oauthError);
   const setOAuthError = useZCodeStore((s) => s.setOAuthError);
   const oauthSuccessSeq = useZCodeStore((s) => s.oauthSuccessSeq);
-  const lastOAuthSuccessProvider = useZCodeStore((s) => s.lastOAuthSuccessProvider);
+  const lastOAuthSuccessProvider = useZCodeStore(
+    (s) => s.lastOAuthSuccessProvider,
+  );
   const loginEntryRequest = useZCodeStore((s) => s.loginEntryRequest);
   const clearLoginEntryRequest = useZCodeStore((s) => s.clearLoginEntryRequest);
-  const markLoginEntryAttemptStatus = useZCodeStore((s) => s.markLoginEntryAttemptStatus);
-  const [loginMode, setLoginMode] = useState<"providers" | "apiKey">("providers");
+  const markLoginEntryAttemptStatus = useZCodeStore(
+    (s) => s.markLoginEntryAttemptStatus,
+  );
+  const [loginMode, setLoginMode] = useState<"ruoyi" | "providers" | "apiKey">(
+    "ruoyi",
+  );
   // 先用 navigator.language 同步给出初值，再用宿主读到的系统首选语言校正（macOS 上前者可能不准）。
   const [loginRegion, setLoginRegion] = useState<SingleLoginRegion>(() =>
     resolveLoginRegionForSystemLanguage(readNavigatorLanguage()),
@@ -260,12 +309,16 @@ export function LoginPanel({ active, onComplete }: LoginPanelProps) {
   const loginRegionUserSelectedRef = useRef(false);
   // 宿主读到系统语言之前不放行登录：否则 navigator.language 与系统首选语言不一致时，
   // 按钮会先按初值启动错误区域的 provider（评审 CR-01）。宿主不提供该接口（Web）时直接就绪。
-  const [loginRegionReady, setLoginRegionReady] = useState(() => !platform.getSystemLanguageTag);
+  const [loginRegionReady, setLoginRegionReady] = useState(
+    () => !platform.getSystemLanguageTag,
+  );
   const wasActiveRef = useRef(active);
   const consumedLoginRequestRef = useRef<number | null>(null);
   const observedOAuthSuccessSeqRef = useRef(oauthSuccessSeq);
   const lastAttemptProviderRef = useRef<OAuthProviderMeta["id"] | null>(null);
-  const activeLoginEntryAttemptRef = useRef<ActiveLoginEntryAttempt | null>(null);
+  const activeLoginEntryAttemptRef = useRef<ActiveLoginEntryAttempt | null>(
+    null,
+  );
   const shownLoginErrorRef = useRef<string | null>(null);
 
   const finishActiveLoginEntryAttempt = useCallback(
@@ -305,10 +358,18 @@ export function LoginPanel({ active, onComplete }: LoginPanelProps) {
       lastAttemptProviderRef.current = provider;
       return startLogin(provider, options);
     },
-    [finishActiveLoginEntryAttempt, markLoginEntryAttemptStatus, setOAuthError, startLogin],
+    [
+      finishActiveLoginEntryAttempt,
+      markLoginEntryAttemptStatus,
+      setOAuthError,
+      startLogin,
+    ],
   );
 
-  const visibleProviders = useMemo(() => resolveVisibleLoginProviders(providers), [providers]);
+  const visibleProviders = useMemo(
+    () => resolveVisibleLoginProviders(providers),
+    [providers],
+  );
   const loginProvider = useMemo(
     () => resolveSingleLoginProvider(visibleProviders, loginRegion),
     [visibleProviders, loginRegion],
@@ -409,7 +470,14 @@ export function LoginPanel({ active, onComplete }: LoginPanelProps) {
       setOAuthError(null);
       void onComplete("oauth");
     }
-  }, [active, finishActiveLoginEntryAttempt, onComplete, reset, setOAuthError, user]);
+  }, [
+    active,
+    finishActiveLoginEntryAttempt,
+    onComplete,
+    reset,
+    setOAuthError,
+    user,
+  ]);
 
   useEffect(() => {
     if (!active) {
@@ -453,7 +521,11 @@ export function LoginPanel({ active, onComplete }: LoginPanelProps) {
   }, []);
 
   const handleCopyLoginLink = useCallback(async () => {
-    if (!authorizeUrl || typeof navigator === "undefined" || !navigator.clipboard?.writeText) {
+    if (
+      !authorizeUrl ||
+      typeof navigator === "undefined" ||
+      !navigator.clipboard?.writeText
+    ) {
       toast(intl.formatMessage({ id: "login.oauth.copyLinkFailed" }));
       return;
     }
@@ -499,71 +571,176 @@ export function LoginPanel({ active, onComplete }: LoginPanelProps) {
 
   return (
     <>
-      <LoginPanelHeader
-        title={intl.formatMessage({ id: "login.title" })}
-        description={intl.formatMessage({ id: "login.description" })}
-      >
+      <LoginPanelHeader title={intl.formatMessage({ id: "login.title" })}>
         {null}
       </LoginPanelHeader>
+
+      {loginMode === "ruoyi" ? (
+        <form
+          className="space-y-3"
+          onSubmit={async (event) => {
+            event.preventDefault();
+            if (ruoyiBusy) return;
+            setRuoyiBusy(true);
+            setRuoyiNotice(null);
+            try {
+              const result = await ruoyiAuthService.login({
+                username,
+                password,
+              });
+              if (result.ok) {
+                setPassword("");
+                setRuoyiNotice({
+                  kind: "success",
+                  message: intl.formatMessage({ id: "login.ruoyi.saved" }),
+                });
+              } else {
+                setRuoyiNotice({
+                  kind: "error",
+                  message:
+                    result.message ??
+                    intl.formatMessage({ id: "login.ruoyi.failed" }),
+                });
+              }
+            } catch {
+              setRuoyiNotice({
+                kind: "error",
+                message: intl.formatMessage({ id: "login.ruoyi.failed" }),
+              });
+            } finally {
+              setRuoyiBusy(false);
+            }
+          }}
+        >
+          <Input
+            size="lg"
+            className="h-10 w-full text-ui-base"
+            autoComplete="username"
+            value={username}
+            disabled={ruoyiBusy}
+            placeholder={intl.formatMessage({ id: "welcome.username" })}
+            aria-label={intl.formatMessage({ id: "welcome.username" })}
+            onChange={(event) => setUsername(event.target.value)}
+          />
+          <div className="relative">
+            <Input
+              id="login-password"
+              size="lg"
+              className="h-10 w-full text-ui-base pr-11"
+              autoComplete="current-password"
+              type={passwordVisible ? "text" : "password"}
+              value={password}
+              disabled={ruoyiBusy}
+              placeholder={intl.formatMessage({ id: "welcome.password" })}
+              aria-label={intl.formatMessage({ id: "welcome.password" })}
+              onChange={(event) => setPassword(event.target.value)}
+            />
+            <button
+              type="button"
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-foreground-subtle hover:text-foreground"
+              aria-label={intl.formatMessage({
+                id: passwordVisible
+                  ? "login.ruoyi.hidePassword"
+                  : "login.ruoyi.showPassword",
+              })}
+              onClick={() => setPasswordVisible((visible) => !visible)}
+            >
+              {passwordVisible ? (
+                <EyeOffIcon className="size-4" aria-hidden="true" />
+              ) : (
+                <EyeIcon className="size-4" aria-hidden="true" />
+              )}
+            </button>
+          </div>
+          <Button
+            type="submit"
+            className="h-11 w-full rounded-lg text-ui-base font-medium"
+            disabled={!username.trim() || !password || ruoyiBusy}
+          >
+            {ruoyiBusy ? (
+              <LoaderCircle className="size-4 animate-spin" />
+            ) : null}
+            {intl.formatMessage({
+              id: ruoyiBusy ? "welcome.loggingIn" : "welcome.login",
+            })}
+          </Button>
+          {ruoyiNotice ? (
+            <p
+              role={ruoyiNotice.kind === "error" ? "alert" : "status"}
+              className={
+                ruoyiNotice.kind === "error"
+                  ? "text-ui-sm text-destructive"
+                  : "text-ui-sm text-foreground-subtle"
+              }
+            >
+              {ruoyiNotice.message}
+            </p>
+          ) : null}
+        </form>
+      ) : null}
 
       {/* idle → waiting 会整体替换操作区，而等待态比按钮列表矮；页面垂直居中时
           卡片会先缩小、授权链接出现后再变高，表现为点击登录时抖动。
           固定状态区最小高度，让卡片外框在切换期间保持稳定。 */}
-      <div className="min-h-36 space-y-6">
-        {/* Bugfix: Root 层写入 oauthError（轮询/回调失败）后 effect 会把 useOAuth reset 回 idle，
+      {loginMode === "providers" || loginMode === "apiKey" ? (
+        <div className="min-h-36 space-y-6">
+          {/* Bugfix: Root 层写入 oauthError（轮询/回调失败）后 effect 会把 useOAuth reset 回 idle，
             若只判断 status==="idle" 会让失败块和渠道按钮列表同屏、状态纠缠。
             失败期间统一由下方失败块接管（重新登录/取消），渠道列表等错误清掉后再回来。 */}
-        {status === "idle" && !oauthError && loginMode === "providers" && (
-          <div className="space-y-4">
-            {loadingProviders ? (
-              <div className="flex items-center justify-center gap-2 rounded-xl border border-border bg-surface px-4 py-6 text-ui-base text-foreground-subtle">
-                <LoaderCircle className="size-4 animate-spin" />
-                {intl.formatMessage({ id: "login.oauth.loadingProviders" })}
-              </div>
-            ) : null}
+          {status === "idle" && !oauthError && loginMode === "providers" && (
+            <div className="space-y-4">
+              {loadingProviders ? (
+                <div className="flex items-center justify-center gap-2 rounded-xl border border-border bg-surface px-4 py-6 text-ui-base text-foreground-subtle">
+                  <LoaderCircle className="size-4 animate-spin" />
+                  {intl.formatMessage({ id: "login.oauth.loadingProviders" })}
+                </div>
+              ) : null}
 
-            {!loadingProviders && !loginProvider ? (
-              <Alert
-                variant="warning"
-                className="flex items-center justify-center gap-2 text-center"
-                data-testid={TID_OAUTH_ERROR}
-              >
-                <TriangleAlertIcon className="size-4" />
-                <AlertDescription className="text-center">
-                  {intl.formatMessage({ id: "login.oauth.noProviders" })}
-                </AlertDescription>
-              </Alert>
-            ) : null}
+              {!loadingProviders && !loginProvider ? (
+                <Alert
+                  variant="warning"
+                  className="flex items-center justify-center gap-2 text-center"
+                  data-testid={TID_OAUTH_ERROR}
+                >
+                  <TriangleAlertIcon className="size-4" />
+                  <AlertDescription className="text-center">
+                    {intl.formatMessage({ id: "login.oauth.noProviders" })}
+                  </AlertDescription>
+                </Alert>
+              ) : null}
 
-            {!loadingProviders ? (
-              <div className="flex flex-col items-center">
-                <Button
-                  variant="default"
-                  className="h-11 w-full rounded-lg text-ui-base font-medium"
-                  size="lg"
-                  data-testid={TID_OAUTH_LOGIN_BUTTON}
-                  disabled={!loginProvider || !loginRegionReady}
-                  onClick={() => {
-                    if (loginProvider && loginRegionReady) void startTrackedLogin(loginProvider);
-                  }}
-                >
-                  <span className="min-w-0 truncate">
-                    {intl.formatMessage({ id: "login.singleLogin.browserButton" })}
-                  </span>
-                </Button>
-                <Button
-                  variant="outline"
-                  className="mt-2.5 h-10 w-full rounded-lg text-ui-base font-medium"
-                  size="lg"
-                  data-testid={TID_LOGIN_USE_API_KEY_BUTTON}
-                  onClick={() => {
-                    setLoginMode("apiKey");
-                  }}
-                >
-                  {intl.formatMessage({ id: "login.useApiKey" })}
-                </Button>
-                {/* 当前区域停用时仍保留切换入口，不能把用户锁在不可用区域。 */}
-                <div className="mt-4 flex h-7 w-full items-center justify-center">
+              {!loadingProviders ? (
+                <div className="flex flex-col items-center">
+                  <Button
+                    variant="default"
+                    className="h-11 w-full rounded-lg text-ui-base font-medium"
+                    size="lg"
+                    data-testid={TID_OAUTH_LOGIN_BUTTON}
+                    disabled={!loginProvider || !loginRegionReady}
+                    onClick={() => {
+                      if (loginProvider && loginRegionReady)
+                        void startTrackedLogin(loginProvider);
+                    }}
+                  >
+                    <span className="min-w-0 truncate">
+                      {intl.formatMessage({
+                        id: "login.singleLogin.browserButton",
+                      })}
+                    </span>
+                  </Button>
+                  <Button
+                    variant="outline"
+                    className="mt-2.5 h-10 w-full rounded-lg text-ui-base font-medium"
+                    size="lg"
+                    data-testid={TID_LOGIN_USE_API_KEY_BUTTON}
+                    onClick={() => {
+                      setLoginMode("apiKey");
+                    }}
+                  >
+                    {intl.formatMessage({ id: "login.useApiKey" })}
+                  </Button>
+                  {/* 当前区域停用时仍保留切换入口，不能把用户锁在不可用区域。 */}
+                  {/* <div className="mt-4 flex h-7 w-full items-center justify-center">
                   <button
                     type="button"
                     className="rounded-md px-2 text-ui-sm text-foreground-subtle underline-offset-4 transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -582,107 +759,121 @@ export function LoginPanel({ active, onComplete }: LoginPanelProps) {
                           : "login.singleLogin.switchToDomestic",
                     })}
                   </button>
+                </div> */}
                 </div>
-              </div>
-            ) : null}
-          </div>
-        )}
-
-        {status === "idle" && loginMode === "apiKey" ? (
-          <LoginApiKeyForm
-            onCancel={() => setLoginMode("providers")}
-            onSaved={() => {
-              resetApiKeyForm();
-              return onComplete("apiKey");
-            }}
-            onSkipped={() => {
-              resetApiKeyForm();
-              return onComplete("skip");
-            }}
-          />
-        ) : null}
-
-        {status === "waiting" && (
-          <div className="flex flex-col">
-            <div className="flex h-11 items-center justify-center gap-2 rounded-lg border border-border bg-surface px-2 text-ui-base text-foreground-subtle">
-              <LoaderCircle className="size-4 animate-spin" />
-              {intl.formatMessage({ id: "login.singleLogin.waiting" })}
-            </div>
-            <Button
-              variant="outline"
-              className="mt-2.5 h-10 w-full text-ui-base"
-              size="lg"
-              data-testid={TID_OAUTH_CANCEL}
-              onClick={() => {
-                // OAuth 等待态里的“取消”只应取消浏览器授权等待，
-                // 不能关闭整个登录入口，否则用户需要重新从入口打开才能换登录方式。
-                finishActiveLoginEntryAttempt("cancelled");
-                void cancel(pendingProvider ?? undefined);
-              }}
-            >
-              {intl.formatMessage({ id: "login.oauth.cancel" })}
-            </Button>
-            {/* 第三行固定占位，授权链接晚到时只替换内容，不改变卡片高度和按钮位置。 */}
-            <div className="mt-4 flex h-7 items-center justify-center gap-1 text-center text-ui-sm text-foreground-subtle">
-              {authorizeUrl ? (
-                <>
-                  <span>{intl.formatMessage({ id: "login.oauth.browserNotOpened" })}</span>
-                  <button
-                    type="button"
-                    className="font-medium text-brand underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    data-testid={TID_OAUTH_COPY_LOGIN_LINK}
-                    onClick={() => void handleCopyLoginLink()}
-                  >
-                    {intl.formatMessage({ id: "login.oauth.copyLoginLink" })}
-                  </button>
-                </>
               ) : null}
             </div>
-          </div>
-        )}
+          )}
 
-        {(status === "error" || oauthError) && (
-          // 错误文案已改为全局 toast；这里只保留失败态操作，test id 继续标记失败状态。
-          <div className="space-y-4" data-testid={TID_OAUTH_ERROR}>
-            <Button
-              className="h-10 w-full text-ui-base"
-              size="lg"
-              onClick={() => {
-                const retryProvider = resolveLoginRetryProvider({
-                  pendingProvider,
-                  lastAttemptProvider: lastAttemptProviderRef.current,
-                  providers: visibleProviders,
-                });
-                if (!retryProvider) {
-                  return;
-                }
-                // OAuth 回调失败会触发 reset()，它会清空 pendingProvider。
-                // 重新登录必须沿用刚才失败的渠道；没有记录时回到当前选中的区域。
-                // store 残留错误由 startTrackedLogin 发起前统一清理。
-                void startTrackedLogin(retryProvider);
+          {status === "idle" && loginMode === "apiKey" ? (
+            <LoginApiKeyForm
+              onCancel={() => setLoginMode("ruoyi")}
+              onSaved={() => {
+                resetApiKeyForm();
+                return onComplete("apiKey");
               }}
-            >
-              {intl.formatMessage({ id: "login.oauth.retry" })}
-            </Button>
-            <Button
-              variant="outline"
-              className="h-10 w-full text-ui-base"
-              size="lg"
-              data-testid={TID_OAUTH_CANCEL}
-              onClick={() => {
-                // 失败态不能只有「重新登录」沿原渠道重试：想换渠道只能关闭
-                // 登录入口重开，容易在同一条失败链路上反复失败。这里对齐等待态取消的
-                // 语义：结束本次失败流程回到渠道列表，登录入口不关闭。
-                finishActiveLoginEntryAttempt("cancelled");
-                setOAuthError(null);
-                void cancel(pendingProvider ?? undefined);
+              onSkipped={() => {
+                resetApiKeyForm();
+                return onComplete("skip");
               }}
-            >
-              {intl.formatMessage({ id: "login.oauth.cancel" })}
-            </Button>
-          </div>
-        )}
-      </div>
+            />
+          ) : null}
+
+          {status === "waiting" && (
+            <div className="flex flex-col">
+              <div className="flex h-11 items-center justify-center gap-2 rounded-lg border border-border bg-surface px-2 text-ui-base text-foreground-subtle">
+                <LoaderCircle className="size-4 animate-spin" />
+                {intl.formatMessage({ id: "login.singleLogin.waiting" })}
+              </div>
+              <Button
+                variant="outline"
+                className="mt-2.5 h-10 w-full text-ui-base"
+                size="lg"
+                data-testid={TID_OAUTH_CANCEL}
+                onClick={() => {
+                  // OAuth 等待态里的“取消”只应取消浏览器授权等待，
+                  // 不能关闭整个登录入口，否则用户需要重新从入口打开才能换登录方式。
+                  finishActiveLoginEntryAttempt("cancelled");
+                  void cancel(pendingProvider ?? undefined);
+                }}
+              >
+                {intl.formatMessage({ id: "login.oauth.cancel" })}
+              </Button>
+              {/* 第三行固定占位，授权链接晚到时只替换内容，不改变卡片高度和按钮位置。 */}
+              <div className="mt-4 flex h-7 items-center justify-center gap-1 text-center text-ui-sm text-foreground-subtle">
+                {authorizeUrl ? (
+                  <>
+                    <span>
+                      {intl.formatMessage({
+                        id: "login.oauth.browserNotOpened",
+                      })}
+                    </span>
+                    <button
+                      type="button"
+                      className="font-medium text-brand underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      data-testid={TID_OAUTH_COPY_LOGIN_LINK}
+                      onClick={() => void handleCopyLoginLink()}
+                    >
+                      {intl.formatMessage({ id: "login.oauth.copyLoginLink" })}
+                    </button>
+                  </>
+                ) : null}
+              </div>
+            </div>
+          )}
+
+          {(status === "error" || oauthError) && (
+            // 错误文案已改为全局 toast；这里只保留失败态操作，test id 继续标记失败状态。
+            <div className="space-y-4" data-testid={TID_OAUTH_ERROR}>
+              <Button
+                className="h-10 w-full text-ui-base"
+                size="lg"
+                onClick={() => {
+                  const retryProvider = resolveLoginRetryProvider({
+                    pendingProvider,
+                    lastAttemptProvider: lastAttemptProviderRef.current,
+                    providers: visibleProviders,
+                  });
+                  if (!retryProvider) {
+                    return;
+                  }
+                  // OAuth 回调失败会触发 reset()，它会清空 pendingProvider。
+                  // 重新登录必须沿用刚才失败的渠道；没有记录时回到当前选中的区域。
+                  // store 残留错误由 startTrackedLogin 发起前统一清理。
+                  void startTrackedLogin(retryProvider);
+                }}
+              >
+                {intl.formatMessage({ id: "login.oauth.retry" })}
+              </Button>
+              <Button
+                variant="outline"
+                className="h-10 w-full text-ui-base"
+                size="lg"
+                data-testid={TID_OAUTH_CANCEL}
+                onClick={() => {
+                  // 失败态不能只有「重新登录」沿原渠道重试：想换渠道只能关闭
+                  // 登录入口重开，容易在同一条失败链路上反复失败。这里对齐等待态取消的
+                  // 语义：结束本次失败流程回到渠道列表，登录入口不关闭。
+                  finishActiveLoginEntryAttempt("cancelled");
+                  setOAuthError(null);
+                  void cancel(pendingProvider ?? undefined);
+                }}
+              >
+                {intl.formatMessage({ id: "login.oauth.cancel" })}
+              </Button>
+            </div>
+          )}
+        </div>
+      ) : null}
+      {/* {loginMode === "ruoyi" ? (
+        <button
+          type="button"
+          className="mx-auto block text-ui-sm text-foreground-subtle underline-offset-4 hover:text-foreground hover:underline"
+          onClick={() => setLoginMode("providers")}
+        >
+          {intl.formatMessage({ id: "login.ruoyi.alternate" })}
+        </button>
+      ) : null} */}
     </>
   );
 }
@@ -693,7 +884,7 @@ function LoginPanelHeader({
   children,
 }: {
   title: string;
-  description: string;
+  description?: string;
   children: ReactNode;
 }) {
   return (
@@ -701,7 +892,11 @@ function LoginPanelHeader({
       <LoginPanelLogo />
       <div className="flex flex-col items-center gap-1 text-center">
         <h1 className="text-ui-xl font-semibold tracking-tight">{title}</h1>
-        <p className="text-ui-base/relaxed text-foreground-subtle">{description}</p>
+        {description ? (
+          <p className="text-ui-base/relaxed text-foreground-subtle">
+            {description}
+          </p>
+        ) : null}
       </div>
       {children}
     </header>
@@ -710,13 +905,27 @@ function LoginPanelHeader({
 
 function LoginPanelLogo() {
   return (
-    // 登录 logo 壳是固定深色底，边框不能跟随浅色主题 token，否则浅色主题下边框过重。
     <div
-      className="relative flex size-16 items-center justify-center rounded-2xl bg-[linear-gradient(180deg,#000000_0%,#151718_100%)] text-[#ffffff] shadow-lg/20 before:pointer-events-none before:absolute before:inset-0 before:rounded-2xl before:border before:border-[rgba(255,255,255,0.1)]"
-      aria-label="ZCode"
+      className="relative flex size-16 items-center justify-center rounded-2xl bg-[linear-gradient(180deg,#000000_0%,#151718_100%)] text-white shadow-lg/20 before:pointer-events-none before:absolute before:inset-0 before:rounded-2xl before:border before:border-[rgba(255,255,255,0.1)]"
+      aria-label="YZ"
       role="img"
     >
-      <ZCodeAboutLogo className="h-auto w-10" />
+      <svg
+        className="size-10"
+        viewBox="0 0 120 120"
+        fill="currentColor"
+        xmlns="http://www.w3.org/2000/svg"
+        aria-hidden="true"
+        focusable="false"
+      >
+        <path
+          fillRule="evenodd"
+          clipRule="evenodd"
+          d="
+          M116 9H63L61 11L59 15V17H101L102 18L100 22L98 24L96 29L94 31L92 36L87 43L85 48L83 50L81 55L76 62L75 65H104L105 66V76L104 77H56L55 76L57 72L59 70L61 65L63 63L64 60L66 58L68 53L70 51L72 46L77 39L79 34L81 32L82 28H52L50 30L48 35L46 37L45 40L42 44L40 43L35 33L31 28H1L4 35L6 37L8 42L10 44L11 47L13 49L15 54L17 56L19 61L21 63L22 66L24 68L26 72L22 80L17 87L15 92L13 94L11 99L9 101L8 104H51L56 97L55 96H23L22 95L35 72L33 68L31 66L30 63L28 61L26 56L24 54L22 49L20 47L18 42L16 40L15 38L16 36H27L30 40L31 43L33 45L35 50L37 52L39 57L42 61L44 56L46 54L48 49L50 47L52 42L54 40L56 36H68L69 37L67 39L65 44L63 46L61 51L59 53L57 58L52 65L50 70L48 72L46 77L44 79L41 85H113V58H90L89 56Z
+          "
+        />
+      </svg>
     </div>
   );
 }
@@ -733,7 +942,9 @@ function getProviderPriority(provider: OAuthProviderMeta): number {
   }
 }
 
-export function resolveVisibleLoginProviders(providers: OAuthProviderMeta[]): OAuthProviderMeta[] {
+export function resolveVisibleLoginProviders(
+  providers: OAuthProviderMeta[],
+): OAuthProviderMeta[] {
   // 保持 Z.ai 在前、BigModel 在后的稳定顺序。
   return [...providers].sort((left, right) => {
     return getProviderPriority(left) - getProviderPriority(right);
@@ -744,8 +955,12 @@ export function resolveSingleLoginProvider(
   providers: OAuthProviderMeta[],
   region: SingleLoginRegion,
 ): OAuthProviderMeta["id"] | null {
-  const providerId = region === "domestic" ? ZAI_CN_PROVIDER_ID : ZAI_PROVIDER_ID;
-  return providers.find((provider) => provider.id === providerId && provider.enabled)?.id ?? null;
+  const providerId =
+    region === "domestic" ? ZAI_CN_PROVIDER_ID : ZAI_PROVIDER_ID;
+  return (
+    providers.find((provider) => provider.id === providerId && provider.enabled)
+      ?.id ?? null
+  );
 }
 
 export function resolveLoginRetryProvider({

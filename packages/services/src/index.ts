@@ -1,5 +1,8 @@
 // Descriptors & collection (browser-safe)
-export { type ServiceDescriptor, createServiceDescriptor } from "./descriptors.js";
+export {
+  type ServiceDescriptor,
+  createServiceDescriptor,
+} from "./descriptors.js";
 export { ServiceCollection, type ServiceExposurePolicy } from "./collection.js";
 export {
   IModelSelectionService,
@@ -76,6 +79,13 @@ export { ISettingService } from "./setting/setting.js";
 
 // Credential service — ICredentialService is both a type (interface) and value (descriptor)
 export { ICredentialService } from "./credential/credential.js";
+
+export { IRuoyiAuthService } from "./ruoyi-auth/ruoyiAuth.js";
+export type {
+  RuoyiLoginInput,
+  RuoyiLoginResult,
+} from "./ruoyi-auth/ruoyiAuth.js";
+
 export { ISourceServerWorkspaceService } from "./source-server-workspace/sourceServerWorkspace.js";
 export {
   ISourceServerManagementService,
@@ -236,7 +246,10 @@ export {
   PROJECT_MEMORY_FILE_CHANGED_ERROR_CODE,
   PROJECT_MEMORY_PREVIEW_LIMIT_EXCEEDED_ERROR_CODE,
 } from "./memory/memory.js";
-export type { ProjectMemoryFileSummary, ProjectMemoryWorkspaceSummary } from "./memory/memory.js";
+export type {
+  ProjectMemoryFileSummary,
+  ProjectMemoryWorkspaceSummary,
+} from "./memory/memory.js";
 
 // OutputStyle service — IOutputStyleService is both a type (interface) and value (descriptor).
 export { IOutputStyleService } from "./output-style/outputStyle.js";
@@ -276,7 +289,10 @@ export type { OffPeakUpdateTaskParams } from "./session/offPeakTask.js";
 // Skills service — ISkillsService is both a type (interface) and value (descriptor)
 export { ISkillsService } from "./skills/skills.js";
 export { ISkillSyncService } from "./skill-sync/skillSync.js";
-export { IDeviceSyncStateService, IUserConfigSyncService } from "./data-sync/index.js";
+export {
+  IDeviceSyncStateService,
+  IUserConfigSyncService,
+} from "./data-sync/index.js";
 export type { IDataSyncCategoryService } from "./data-sync/index.js";
 export { IProviderProvisioningStatusService } from "./provider-provisioning-status/index.js";
 export {
@@ -286,7 +302,10 @@ export {
   type ExtensionsContributionsMessage,
 } from "./extensions/index.js";
 export { IVoiceInputService } from "./voice-input/index.js";
-export type { VoiceInputErrorCode, VoiceInputEvent } from "./voice-input/index.js";
+export type {
+  VoiceInputErrorCode,
+  VoiceInputEvent,
+} from "./voice-input/index.js";
 export { IMcpSyncService } from "./mcp-sync/mcpSync.js";
 export { IPluginSyncService } from "./plugin-sync/pluginSync.js";
 export {
@@ -307,7 +326,10 @@ export {
 // Plugins service — IPluginsService is both a type (interface) and value (descriptor)
 export { IPluginsService } from "./plugins/plugins.js";
 // 设置页插件管理薄服务（UI 平台能力面不再直触 zcodeAgentService）
-export { IPluginManagementService, withPluginTelemetry } from "./plugins/pluginManagement.js";
+export {
+  IPluginManagementService,
+  withPluginTelemetry,
+} from "./plugins/pluginManagement.js";
 
 // Subagents service — ISubagentsService is both a type (interface) and value (descriptor)
 export { ISubagentsService } from "./subagents/subagents.js";
@@ -344,7 +366,10 @@ export type {
   FeedbackTicketType,
 } from "@zcode/shared";
 
-export { IProjectService, LEGACY_SINGLE_ROOT_PROJECT_PREFIX } from "#src/project/contract.js";
+export {
+  IProjectService,
+  LEGACY_SINGLE_ROOT_PROJECT_PREFIX,
+} from "#src/project/contract.js";
 export {
   IManagedWorktreeInventoryService,
   IManagedWorktreeService,
@@ -371,8 +396,14 @@ export type {
   RemoteProjectHostUpdateResult,
 } from "#src/remote-projects/contract.js";
 
-export { readProjectCatalog, projectSelectionId } from "#src/project-catalog/index.js";
-export type { ProjectCatalogPort, ProjectCatalogSnapshot } from "#src/project-catalog/contract.js";
+export {
+  readProjectCatalog,
+  projectSelectionId,
+} from "#src/project-catalog/index.js";
+export type {
+  ProjectCatalogPort,
+  ProjectCatalogSnapshot,
+} from "#src/project-catalog/contract.js";
 
 // 插件 UI 桥：描述符、参数类型与工厂；App-Provided Tools 另有独立描述符。
 export {
