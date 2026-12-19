@@ -88,6 +88,9 @@ export function CodingPlanEmbeddedWebviewDialog({
 }: CodingPlanEmbeddedWebviewDialogProps) {
   const { intl, locale } = useZCodeIntl();
   const { oauthService } = useServices();
+  useEffect(() => {
+    if (platform.canOpenLocalFiles && open) onOpenChange(false);
+  }, [onOpenChange, open, platform]);
   const authGeneration = useRef(0);
   const platform = usePlatform();
   const theme = useZCodeStoreWithDefault((state) => state.theme, "zai-dark");
@@ -161,6 +164,10 @@ export function CodingPlanEmbeddedWebviewDialog({
 
   const injectAuth = useCallback(
     async (webview: ElectronWebviewTag | null = webviewRef.current) => {
+      if (platform.canOpenLocalFiles) {
+        onOpenChangeRef.current(false);
+        return;
+      }
       if (!webview) {
         return;
       }

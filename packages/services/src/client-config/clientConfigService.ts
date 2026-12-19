@@ -41,7 +41,9 @@ export function createClientConfigService(dependencies: {
   apiClient: ApiClient;
   resolveRequestContext: () => RequestContext | Promise<RequestContext>;
   resolveZcodeJwtToken?: ZCodeJwtTokenResolver;
+  includeCodingPlanBoosterPack?: boolean;
 }): IClientConfigService {
+  const includeCodingPlanBoosterPack = dependencies.includeCodingPlanBoosterPack !== false;
   const entries = new Map<string, CacheEntry>();
 
   async function fetchResponse(
@@ -121,40 +123,41 @@ export function createClientConfigService(dependencies: {
 
   return {
     async getSnapshot(options = {}) {
-      const { forceRefresh } = clientConfigReadOptionsSchema.parse(options);
-      const context = await dependencies.resolveRequestContext();
-      const authorization = await resolveOptionalZCodeAuthorization(
-        dependencies.resolveZcodeJwtToken,
-      );
-      const url = new URL(
-        "/api/v1/client/configs",
-        buildZCodeEndpointUrls(context.endpointOrigin).origin,
-      );
-      url.searchParams.set("app_version", context.appVersion);
-      url.searchParams.set("platform", context.platform);
-      // 登录、换号或退出后不能继续复用上一身份的配置响应。
-      const key = JSON.stringify([url.toString(), authorization]);
-      const now = Date.now();
-      // 身份切换会增加缓存项；清理其他上下文的过期项，避免旧 JWT 和快照长期驻留。
-      // 当前上下文的旧快照保留作失败兜底；在飞项保留，避免同身份并发读取重复请求。
-      for (const [cacheKey, cached] of entries) {
-        if (cacheKey !== key && !cached.pending && cached.freshUntil <= now)
-          entries.delete(cacheKey);
-      }
-      const entry = entries.get(key) ?? { freshUntil: 0, retryAfter: 0, failing: false };
-      entries.set(key, entry);
-      const stale = entry.snapshot;
-      if (!forceRefresh && stale && (entry.freshUntil > now || entry.retryAfter > now)) {
-        return structuredClone(stale);
-      }
-      const request = entry.pending ?? refresh(entry, url, authorization);
-      if (forceRefresh || !stale) return structuredClone(await request);
-      // Bug 原因：旧实现过期即删除快照，接口一挂所有读取都拒绝，业务只能退回默认值。
-      // 过期快照只等待刷新片刻；超时或失败返回旧快照，请求在后台继续并写回所属上下文。
-      const refreshed = await settleWithin(request, STALE_READ_WAIT_MS);
-      return structuredClone(refreshed ?? entry.snapshot ?? stale);
+      const snapshot = await getSnapshotInternal(options);
+      if (includeCodingPlanBoosterPack) return snapshot;
+      const { codingPlanBoosterPack: _ignored, ...withoutBoosterPack } = snapshot;
+      return withoutBoosterPack;
     },
   };
+
+  async function getSnapshotInternal(options = {}): Promise<ClientConfigSnapshot> {
+    const { forceRefresh } = clientConfigReadOptionsSchema.parse(options);
+    const context = await dependencies.resolveRequestContext();
+    const authorization = await resolveOptionalZCodeAuthorization(
+      dependencies.resolveZcodeJwtToken,
+    );
+    const url = new URL(
+      "/api/v1/client/configs",
+      buildZCodeEndpointUrls(context.endpointOrigin).origin,
+    );
+    url.searchParams.set("app_version", context.appVersion);
+    url.searchParams.set("platform", context.platform);
+    const key = JSON.stringify([url.toString(), authorization]);
+    const now = Date.now();
+    for (const [cacheKey, cached] of entries) {
+      if (cacheKey !== key && !cached.pending && cached.freshUntil <= now) entries.delete(cacheKey);
+    }
+    const entry = entries.get(key) ?? { freshUntil: 0, retryAfter: 0, failing: false };
+    entries.set(key, entry);
+    const stale = entry.snapshot;
+    if (!forceRefresh && stale && (entry.freshUntil > now || entry.retryAfter > now)) {
+      return structuredClone(stale);
+    }
+    const request = entry.pending ?? refresh(entry, url, authorization);
+    if (forceRefresh || !stale) return structuredClone(await request);
+    const refreshed = await settleWithin(request, STALE_READ_WAIT_MS);
+    return structuredClone(refreshed ?? entry.snapshot ?? stale);
+  }
 }
 
 /** 在时限内取得结果；超时或失败返回 null，不取消原请求。 */

@@ -2203,6 +2203,8 @@ const enUS: Record<string, string> = {
   "welcome.loginFailed": "Login failed",
   "login.ruoyi.saved":
     "Login succeeded and the session was saved securely. You can continue using the app in a later phase.",
+  "login.ruoyi.hostOutdated": "Session recovery was updated. Quit and reopen the app to load the updated login service.",
+  "login.ruoyi.restoreUnavailable": "Unable to verify your session. Check the service connection and retry. Saved credentials are retained.",
   "login.ruoyi.failed":
     "Login failed. Check your credentials or service connection.",
   "login.ruoyi.showPassword": "Show password",
@@ -2281,6 +2283,9 @@ const enUS: Record<string, string> = {
   "app.currentTheme": "Current: {theme}",
   "app.login": "Connect",
   "app.logout": "Disconnect",
+  "ruoyi.logout.confirm.title": "Log out of YZCode?",
+  "ruoyi.logout.confirm.description": "You will return to the login screen.",
+  "ruoyi.logout.confirm.ok": "Log out",
   "logout.confirm.title": "Disconnect and restart YZCode?",
   "logout.confirm.descriptionWithRunningSessions":
     "{count} session(s) are currently running. Disconnecting will interrupt them and restart the app.",

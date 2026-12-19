@@ -5581,11 +5581,14 @@ export function SessionPane({
         "stop",
         foregroundExecutionId ? { expectedForegroundExecutionId: foregroundExecutionId } : {},
         sessionId,
-      ).then((ack) => {
-        if (ack.status !== "accepted" && ack.status !== "duplicate") revokeIntent?.();
-      }, (error) => {
-        logger.lifecycle.warn(`[v4-pane] stop 失败: ${String(error)}`);
-      });
+      ).then(
+        (ack) => {
+          if (ack.status !== "accepted" && ack.status !== "duplicate") revokeIntent?.();
+        },
+        (error) => {
+          logger.lifecycle.warn(`[v4-pane] stop 失败: ${String(error)}`);
+        },
+      );
     },
     [conversationTelemetry, dispatchCommand, sessionId],
   );
@@ -6719,7 +6722,7 @@ export function SessionPane({
       onRetryInitialization={handleRetrySubscribe}
       onRetryError={retryConfigReadEnabled ? handleRetryConfigRead : undefined}
       onOpenModelSettings={handleOpenModelSettings}
-      onOpenModelUpgrade={handleOpenModelUpgrade}
+      onOpenModelUpgrade={isDesktop ? undefined : handleOpenModelUpgrade}
       modelConfigTarget={modelConfigTarget}
       onOpenCodeViewer={onOpenCodeViewer}
       onOpenAttachmentPreview={onOpenAttachmentPreview ? handleOpenAttachmentPreview : undefined}

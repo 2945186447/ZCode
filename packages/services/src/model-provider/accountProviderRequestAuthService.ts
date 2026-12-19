@@ -17,7 +17,6 @@ export interface AccountRequestAuthMaterial {
   headers?: Record<string, string>;
   accountScope?: string;
 }
-
 export interface AccountRequestAuthInput {
   providerId: string;
   modelId?: string;

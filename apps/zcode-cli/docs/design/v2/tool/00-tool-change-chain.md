@@ -1,5 +1,9 @@
 # Tool Change Chain Spec
 
+## YZCode 官方搜图插件移除
+
+移除 `image-search@zcode-plugins-official` 的内置定义与默认启用声明。插件发现结果按完整 ID 排除该插件，覆盖历史缓存、已安装记录及显式启用状态，使其 MCP、技能及工具均不进入新会话。第三方插件继续按各自配置加载。已产生的会话历史保留，运行中的旧会话需重新加载工具后生效。验收检查新旧配置下发现结果均不含该 ID，并核对默认启用集合。
+
 工具 schema、顺序与描述是固定字节（tools 段字节进入缓存前缀）：`@zcode/contracts` 里的工具 JSON Schema 都由
 `toToolJsonSchema` 生成，规则见下面「工具 JSON Schema 生成」；core 里的会话控制工具与 ReadTopicResource 直接调用
 zod 的 `toJSONSchema`，ReplyToChannel 的输入 schema 是手写的。属性声明顺序不变；ToolSearch 输入 schema 走同一入口。

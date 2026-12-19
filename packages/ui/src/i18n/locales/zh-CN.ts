@@ -2023,6 +2023,8 @@ const zhCN: Record<string, string> = {
   "welcome.loginFailed": "登录失败",
   "login.ruoyi.saved":
     "登录成功，凭据已安全保存。下一阶段完成后即可继续使用应用。",
+  "login.ruoyi.hostOutdated": "登录恢复功能已更新，请完整退出并重新打开应用以加载新版登录服务。",
+  "login.ruoyi.restoreUnavailable": "暂时无法验证登录状态，请检查服务连接后重试。已保存的凭据会保留。",
   "login.ruoyi.failed": "登录失败，请检查账号密码或服务连接。",
   "login.ruoyi.showPassword": "显示密码",
   "login.ruoyi.hidePassword": "隐藏密码",
@@ -2097,6 +2099,9 @@ const zhCN: Record<string, string> = {
   "app.currentTheme": "当前: {theme}",
   "app.login": "连接使用",
   "app.logout": "断开连接",
+  "ruoyi.logout.confirm.title": "退出 YZCode 登录？",
+  "ruoyi.logout.confirm.description": "退出后将返回登录页面。",
+  "ruoyi.logout.confirm.ok": "退出登录",
   "logout.confirm.title": "断开连接并重启 YZCode？",
   "logout.confirm.descriptionWithRunningSessions":
     "检测到 {count} 个会话正在运行。断开连接会中断这些会话并重启 App。",

@@ -245,12 +245,14 @@ export function ModelProviderSection({
   connectivityWorkspaceRequired = false,
   pendingModelProviderTarget,
   onConsumePendingModelProviderTarget,
+  isDesktop = false,
 }: {
   workspacePath?: string;
   connectivityWorkspacePath?: string;
   connectivityWorkspaceRequired?: boolean;
   pendingModelProviderTarget?: SettingsModelProviderTarget;
   onConsumePendingModelProviderTarget?: () => void;
+  isDesktop?: boolean;
 } = {}) {
   const { intl, locale } = useZCodeIntl();
   const confirmDialog = useConfirmDialog();
@@ -383,10 +385,10 @@ export function ModelProviderSection({
   const [accountAvailability, setAccountAvailability] = useState<OAuthAccountAvailability | null>(
     null,
   );
-  const activeOAuthProvider = accountAvailability?.loginProvider ?? null;
+  const activeOAuthProvider = isDesktop ? null : (accountAvailability?.loginProvider ?? null);
   const codingPlanPurchaseTokenAuthenticatedByProviderId = useMemo(
-    () => readCodingPlanPurchaseTokenState(accountAvailability),
-    [accountAvailability],
+    () => readCodingPlanPurchaseTokenState(isDesktop ? null : accountAvailability),
+    [accountAvailability, isDesktop],
   );
   const purchaseAuthReadSequence = useRef(0);
   const [pendingConnectionSelections, setPendingConnectionSelections] =
@@ -407,6 +409,7 @@ export function ModelProviderSection({
   } = useSettings();
   const authenticatedEnterpriseProducts = useEnterpriseCodingPlanProducts({
     enabled:
+      !isDesktop &&
       codingPlanPurchaseTokenAuthenticatedByProviderId[
         BUILTIN_MODEL_PROVIDER_IDS.bigmodelTeamCodingPlan
       ] === true,
@@ -418,6 +421,7 @@ export function ModelProviderSection({
   // zai 独立调 hook（zai family 走 zai provider），下游合并两 family 的订阅产品。
   const authenticatedZaiEnterpriseProducts = useEnterpriseCodingPlanProducts({
     enabled:
+      !isDesktop &&
       codingPlanPurchaseTokenAuthenticatedByProviderId[
         BUILTIN_MODEL_PROVIDER_IDS.zaiTeamCodingPlan
       ] === true,
@@ -468,7 +472,7 @@ export function ModelProviderSection({
     resolveStartPlanFamilyFromOAuthProvider(activeOAuthProvider);
   const { entitlements: codingPlanEntitlements, refresh: refreshCodingPlanEntitlements } =
     useCodingPlanEntitlements({
-      providerSettingsView,
+      providerSettingsView: isDesktop ? null : providerSettingsView,
       connectionSelections: effectiveConnectionSelections,
       suppressProviderFingerprintAutoRefresh: codingPlanStatusSyncProviderId !== null,
     });
@@ -501,6 +505,10 @@ export function ModelProviderSection({
       } = {},
     ) => {
       const sequence = ++purchaseAuthReadSequence.current;
+      if (isDesktop) {
+        setAccountAvailability(null);
+        return null;
+      }
       const availability = await oauthService.getAccountAvailability();
       if (
         sequence !== purchaseAuthReadSequence.current ||
@@ -514,7 +522,7 @@ export function ModelProviderSection({
       }
       return availability.loginProvider;
     },
-    [oauthService, setOAuthError, setUser],
+    [isDesktop, oauthService, setOAuthError, setUser],
   );
 
   const refreshProviderPanelAfterAuthChange = useCallback(
@@ -599,17 +607,19 @@ export function ModelProviderSection({
 
   const presetProviders = useMemo(
     () =>
-      PRESET_PROVIDER_SPECS.filter((preset) =>
-        shouldShowPresetProviderForActiveOAuth(
-          preset.id,
-          effectiveProviderFamilyDomain,
-          accountAvailability?.families,
-        ),
+      PRESET_PROVIDER_SPECS.filter(
+        (preset) =>
+          !isDesktop &&
+          shouldShowPresetProviderForActiveOAuth(
+            preset.id,
+            effectiveProviderFamilyDomain,
+            accountAvailability?.families,
+          ),
       ).map((preset) => ({
         ...preset,
         provider: modelProviders.find((provider) => provider.providerId === preset.id) ?? null,
       })),
-    [effectiveProviderFamilyDomain, accountAvailability, modelProviders],
+    [effectiveProviderFamilyDomain, accountAvailability, isDesktop, modelProviders],
   );
 
   useEffect(() => {
@@ -695,6 +705,7 @@ export function ModelProviderSection({
       selectedNodeKey,
       setSelectedNodeKey,
       intl,
+      hideOfficialPlans: isDesktop,
     });
   const selectedPlanAccessKey =
     selectedNavItem?.type === "codingPlan" || selectedNavItem?.type === "teamPlan"
@@ -704,11 +715,14 @@ export function ModelProviderSection({
   // 不会放大 quota 请求。权益展示更新不等于用户重新打开套餐。
   useCodingPlanAccessRefresh({
     refresh: refreshCodingPlanEntitlements,
-    selectedPlanKey: selectedPlanAccessKey,
+    selectedPlanKey: isDesktop ? null : selectedPlanAccessKey,
   });
 
   useEffect(() => {
-    if (selectedNavItem?.type !== "codingPlan" && selectedNavItem?.type !== "teamPlan") {
+    if (
+      isDesktop ||
+      (selectedNavItem?.type !== "codingPlan" && selectedNavItem?.type !== "teamPlan")
+    ) {
       return;
     }
     if (
@@ -733,6 +747,7 @@ export function ModelProviderSection({
       });
     });
   }, [
+    isDesktop,
     codingPlanPurchaseTokenAuthenticatedByProviderId,
     codingPlanDisconnectProviderId,
     presetSubscriptionProviderId,
@@ -790,6 +805,7 @@ export function ModelProviderSection({
       status: CodingPlanStatus,
       options?: CodingPlanLoginOptions,
     ) => {
+      if (isDesktop) return;
       setPresetSubscriptionProviderId(presetId);
       setCodingPlanStatusSyncProviderId(presetId);
       logger.info("[ModelProviderSection] 请求通过统一登录入口登录并连接 Coding Plan", {
@@ -834,12 +850,18 @@ export function ModelProviderSection({
         }),
       );
     },
-    [accountAvailability, oauthService, refreshProviderPanelAfterAuthChange, requestLoginEntry],
+    [
+      accountAvailability,
+      isDesktop,
+      oauthService,
+      refreshProviderPanelAfterAuthChange,
+      requestLoginEntry,
+    ],
   );
 
   const handleCodingPlanDisconnect = useCallback(
     async (presetId: BuiltinModelProviderId, providerId: OAuthProviderId, providerName: string) => {
-      if (providerId !== BIGMODEL_PROVIDER_ID && providerId !== ZAI_PROVIDER_ID) {
+      if (isDesktop || (providerId !== BIGMODEL_PROVIDER_ID && providerId !== ZAI_PROVIDER_ID)) {
         return;
       }
 
@@ -886,6 +908,7 @@ export function ModelProviderSection({
       }
     },
     [
+      isDesktop,
       oauthService,
       platform,
       updateSharedSettings,
@@ -1043,6 +1066,10 @@ export function ModelProviderSection({
   useEffect(() => {
     if (marketingRequest?.target.page !== "settings" || !marketingRequest.target.provider_id)
       return;
+    if (isDesktop) {
+      finishMarketingNavigation(marketingRequest.id, new Error("marketing_provider_unavailable"));
+      return;
+    }
     if (
       loading ||
       modelProvidersRefreshing ||
@@ -1071,6 +1098,7 @@ export function ModelProviderSection({
       finishMarketingNavigation(marketingRequest.id);
     }
   }, [
+    isDesktop,
     marketingRequest,
     loading,
     modelProvidersRefreshing,
@@ -1136,6 +1164,10 @@ export function ModelProviderSection({
       customLoading={customLoading}
       onRefresh={() => {
         void (async () => {
+          if (isDesktop) {
+            await refresh();
+            return;
+          }
           try {
             await oauthService.refreshAccountProfile();
           } catch (error) {

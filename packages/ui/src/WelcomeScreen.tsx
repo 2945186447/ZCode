@@ -4,20 +4,8 @@
  *
  * 通过 useOAuth hook 驱动 OAuth 流程。
  */
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
-import {
-  LoaderCircle,
-  TriangleAlertIcon,
-  EyeIcon,
-  EyeOffIcon,
-} from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { LoaderCircle, TriangleAlertIcon, EyeIcon, EyeOffIcon } from "lucide-react";
 import {
   type OAuthProviderMeta,
   BIGMODEL_PROVIDER_ID,
@@ -25,7 +13,6 @@ import {
   ZAI_CN_PROVIDER_ID,
 } from "@zcode/shared";
 import {
-  TID_LOGIN_REGION_SWITCH,
   TID_LOGIN_USE_API_KEY_BUTTON,
   TID_OAUTH_CANCEL,
   TID_OAUTH_COPY_LOGIN_LINK,
@@ -63,8 +50,7 @@ export function CredentialStoreRecovery({
 }) {
   const { intl } = useZCodeIntl();
   const [confirming, setConfirming] = useState(false);
-  const text = (id: Parameters<typeof intl.formatMessage>[0]["id"]) =>
-    intl.formatMessage({ id });
+  const text = (id: Parameters<typeof intl.formatMessage>[0]["id"]) => intl.formatMessage({ id });
   return (
     <main
       data-testid="credential-store-recovery"
@@ -72,9 +58,7 @@ export function CredentialStoreRecovery({
     >
       <DesktopOverlayWindowControls />
       <section className="w-full max-w-md space-y-4 rounded-2xl border border-popover-border bg-background p-6 text-ui-base shadow-md">
-        <h1 className="text-ui-lg font-semibold">
-          {text("login.credentialStore.title")}
-        </h1>
+        <h1 className="text-ui-lg font-semibold">{text("login.credentialStore.title")}</h1>
         <p className="text-foreground-subtle">
           {text(
             recovery.state?.status === "recovered"
@@ -85,18 +69,11 @@ export function CredentialStoreRecovery({
           )}
         </p>
         {recovery.state?.status === "recovered" && (
-          <p className="break-all text-ui-sm text-foreground-subtle">
-            {recovery.state.backupPath}
-          </p>
+          <p className="break-all text-ui-sm text-foreground-subtle">{recovery.state.backupPath}</p>
         )}
         {recovery.failed && (
-          <Alert
-            variant="destructive"
-            data-testid="credential-store-recovery-error"
-          >
-            <AlertDescription>
-              {text("login.credentialStore.failed")}
-            </AlertDescription>
+          <Alert variant="destructive" data-testid="credential-store-recovery-error">
+            <AlertDescription>{text("login.credentialStore.failed")}</AlertDescription>
           </Alert>
         )}
         {recovery.state?.status === "corrupt" ? (
@@ -124,12 +101,8 @@ export function CredentialStoreRecovery({
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>
-              {text("login.credentialStore.restore")}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {text("login.credentialStore.confirm")}
-            </AlertDialogDescription>
+            <AlertDialogTitle>{text("login.credentialStore.restore")}</AlertDialogTitle>
+            <AlertDialogDescription>{text("login.credentialStore.confirm")}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel
@@ -156,14 +129,11 @@ export function CredentialStoreRecovery({
   );
 }
 
-const LOGIN_TERMS_URL = "https://zcode.z.ai/terms";
-const LOGIN_PRIVACY_URL = "https://zcode.z.ai/privacy";
-
 interface WelcomeScreenProps {
-  onComplete: (reason: LoginCompleteReason) => void | Promise<void>;
+  onComplete: (reason: LoginCompleteReason, ruoyiDisplayName?: string) => void | Promise<void>;
 }
 
-export type LoginCompleteReason = "oauth" | "apiKey" | "skip";
+export type LoginCompleteReason = "oauth" | "apiKey" | "ruoyi" | "skip";
 
 /** 登录页区域展示态；真实区域路由等 Z.ai 国内一方登录 provider 就绪后再接入。 */
 export type SingleLoginRegion = "domestic" | "global";
@@ -177,12 +147,7 @@ export type SingleLoginRegion = "domestic" | "global";
 export function resolveLoginRegionForSystemLanguage(
   tag: string | null | undefined,
 ): SingleLoginRegion {
-  const subtags = (tag ?? "")
-    .trim()
-    .toLowerCase()
-    .replaceAll("_", "-")
-    .split("-")
-    .filter(Boolean);
+  const subtags = (tag ?? "").trim().toLowerCase().replaceAll("_", "-").split("-").filter(Boolean);
   if (subtags[0] !== "zh") return "global";
   if (subtags.includes("hant")) return "global";
   if (subtags.includes("hans")) return "domestic";
@@ -191,9 +156,10 @@ export function resolveLoginRegionForSystemLanguage(
     : "domestic";
 }
 
-export function WelcomeScreen({ onComplete }: WelcomeScreenProps) {
-  const { intl } = useZCodeIntl();
-  const platform = usePlatform();
+export function WelcomeScreen({
+  onComplete,
+  ruoyiOnly = false,
+}: WelcomeScreenProps & { ruoyiOnly?: boolean }) {
   return (
     <main className="relative h-full min-h-dvh overflow-hidden bg-background text-foreground">
       <ThemeHeroVisual className="absolute inset-0" />
@@ -204,7 +170,7 @@ export function WelcomeScreen({ onComplete }: WelcomeScreenProps) {
       <div className="relative z-10 flex h-dvh flex-col items-center overflow-y-auto px-4 pb-6 pt-14 sm:px-6">
         <div className="flex w-full flex-1 shrink-0 items-center justify-center py-6">
           <section className="flex w-full max-w-sm shrink-0 flex-col gap-7 rounded-2xl bg-background p-8 text-ui-base/relaxed shadow-md sm:p-10">
-            <LoginPanel active onComplete={onComplete} />
+            <LoginPanel active onComplete={onComplete} ruoyiOnly={ruoyiOnly} />
           </section>
         </div>
         {/* <footer className="pointer-events-none flex shrink-0 flex-col items-center gap-2 text-center text-ui-xs text-foreground-subtle">
@@ -239,7 +205,7 @@ export function WelcomeScreen({ onComplete }: WelcomeScreenProps) {
 
 interface LoginPanelProps {
   active: boolean;
-  onComplete: (reason: LoginCompleteReason) => void | Promise<void>;
+  onComplete: (reason: LoginCompleteReason, ruoyiDisplayName?: string) => void | Promise<void>;
 }
 
 interface ActiveLoginEntryAttempt {
@@ -251,9 +217,7 @@ export function shouldCompleteProviderLoginAttempt(params: {
   attempt: ActiveLoginEntryAttempt | null;
   successProvider: OAuthProviderMeta["id"] | null;
 }): boolean {
-  return (
-    !params.attempt || params.successProvider === params.attempt.providerId
-  );
+  return !params.attempt || params.successProvider === params.attempt.providerId;
 }
 
 export function shouldCompleteLoginFromExistingUser(params: {
@@ -263,7 +227,116 @@ export function shouldCompleteLoginFromExistingUser(params: {
   return params.hasUser && !params.attempt;
 }
 
-export function LoginPanel({ active, onComplete }: LoginPanelProps) {
+export function LoginPanel({
+  ruoyiOnly = false,
+  ...props
+}: LoginPanelProps & { ruoyiOnly?: boolean }) {
+  return ruoyiOnly ? (
+    <RuoyiLoginPanel onComplete={props.onComplete} />
+  ) : (
+    <LegacyLoginPanel {...props} />
+  );
+}
+
+function RuoyiLoginPanel({ onComplete }: Pick<LoginPanelProps, "onComplete">) {
+  const { intl } = useZCodeIntl();
+  const { ruoyiAuthService } = useServices();
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [passwordVisible, setPasswordVisible] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const submitting = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  return (
+    <>
+      <LoginPanelHeader title={intl.formatMessage({ id: "login.title" })}>{null}</LoginPanelHeader>
+      <form
+        className="space-y-3"
+        data-testid="ruoyi-login-form"
+        onSubmit={async (event) => {
+          event.preventDefault();
+          if (submitting.current) return;
+          submitting.current = true;
+          setBusy(true);
+          setError(null);
+          try {
+            const result = await ruoyiAuthService.login({ username, password });
+            if (!mounted.current) return;
+            if (!result.ok) {
+              setError(result.message ?? intl.formatMessage({ id: "login.ruoyi.failed" }));
+              return;
+            }
+            setPassword("");
+            await onComplete("ruoyi", result.displayName);
+          } catch {
+            if (mounted.current) setError(intl.formatMessage({ id: "login.ruoyi.failed" }));
+          } finally {
+            submitting.current = false;
+            if (mounted.current) setBusy(false);
+          }
+        }}
+      >
+        <Input
+          className="h-10 w-full text-ui-base"
+          autoComplete="username"
+          value={username}
+          disabled={busy}
+          onChange={(event) => setUsername(event.target.value)}
+          placeholder={intl.formatMessage({ id: "welcome.username" })}
+          aria-label={intl.formatMessage({ id: "welcome.username" })}
+        />
+        <div className="relative">
+          <Input
+            className="h-10 w-full text-ui-base pr-11"
+            autoComplete="current-password"
+            type={passwordVisible ? "text" : "password"}
+            value={password}
+            disabled={busy}
+            onChange={(event) => setPassword(event.target.value)}
+            placeholder={intl.formatMessage({ id: "welcome.password" })}
+            aria-label={intl.formatMessage({ id: "welcome.password" })}
+          />
+          <button
+            type="button"
+            className="absolute right-3 top-1/2 -translate-y-1/2 text-foreground-subtle hover:text-foreground"
+            aria-label={intl.formatMessage({
+              id: passwordVisible ? "login.ruoyi.hidePassword" : "login.ruoyi.showPassword",
+            })}
+            onClick={() => setPasswordVisible((visible) => !visible)}
+          >
+            {passwordVisible ? (
+              <EyeOffIcon className="size-4" aria-hidden="true" />
+            ) : (
+              <EyeIcon className="size-4" aria-hidden="true" />
+            )}
+          </button>
+        </div>
+        <Button
+          type="submit"
+          className="h-11 w-full rounded-lg text-ui-base font-medium"
+          disabled={!username.trim() || !password || busy}
+        >
+          {busy ? <LoaderCircle className="size-4 animate-spin" /> : null}
+          {intl.formatMessage({ id: busy ? "welcome.loggingIn" : "welcome.login" })}
+        </Button>
+        {error ? (
+          <p role="alert" className="text-ui-sm text-destructive">
+            {error}
+          </p>
+        ) : null}
+      </form>
+    </>
+  );
+}
+
+function LegacyLoginPanel({ active, onComplete }: LoginPanelProps) {
   const { intl } = useZCodeIntl();
   const platform = usePlatform();
   const { ruoyiAuthService } = useServices();
@@ -291,17 +364,11 @@ export function LoginPanel({ active, onComplete }: LoginPanelProps) {
   const oauthError = useZCodeStore((s) => s.oauthError);
   const setOAuthError = useZCodeStore((s) => s.setOAuthError);
   const oauthSuccessSeq = useZCodeStore((s) => s.oauthSuccessSeq);
-  const lastOAuthSuccessProvider = useZCodeStore(
-    (s) => s.lastOAuthSuccessProvider,
-  );
+  const lastOAuthSuccessProvider = useZCodeStore((s) => s.lastOAuthSuccessProvider);
   const loginEntryRequest = useZCodeStore((s) => s.loginEntryRequest);
   const clearLoginEntryRequest = useZCodeStore((s) => s.clearLoginEntryRequest);
-  const markLoginEntryAttemptStatus = useZCodeStore(
-    (s) => s.markLoginEntryAttemptStatus,
-  );
-  const [loginMode, setLoginMode] = useState<"ruoyi" | "providers" | "apiKey">(
-    "ruoyi",
-  );
+  const markLoginEntryAttemptStatus = useZCodeStore((s) => s.markLoginEntryAttemptStatus);
+  const [loginMode, setLoginMode] = useState<"ruoyi" | "providers" | "apiKey">("ruoyi");
   // 先用 navigator.language 同步给出初值，再用宿主读到的系统首选语言校正（macOS 上前者可能不准）。
   const [loginRegion, setLoginRegion] = useState<SingleLoginRegion>(() =>
     resolveLoginRegionForSystemLanguage(readNavigatorLanguage()),
@@ -309,16 +376,12 @@ export function LoginPanel({ active, onComplete }: LoginPanelProps) {
   const loginRegionUserSelectedRef = useRef(false);
   // 宿主读到系统语言之前不放行登录：否则 navigator.language 与系统首选语言不一致时，
   // 按钮会先按初值启动错误区域的 provider（评审 CR-01）。宿主不提供该接口（Web）时直接就绪。
-  const [loginRegionReady, setLoginRegionReady] = useState(
-    () => !platform.getSystemLanguageTag,
-  );
+  const [loginRegionReady, setLoginRegionReady] = useState(() => !platform.getSystemLanguageTag);
   const wasActiveRef = useRef(active);
   const consumedLoginRequestRef = useRef<number | null>(null);
   const observedOAuthSuccessSeqRef = useRef(oauthSuccessSeq);
   const lastAttemptProviderRef = useRef<OAuthProviderMeta["id"] | null>(null);
-  const activeLoginEntryAttemptRef = useRef<ActiveLoginEntryAttempt | null>(
-    null,
-  );
+  const activeLoginEntryAttemptRef = useRef<ActiveLoginEntryAttempt | null>(null);
   const shownLoginErrorRef = useRef<string | null>(null);
 
   const finishActiveLoginEntryAttempt = useCallback(
@@ -358,18 +421,10 @@ export function LoginPanel({ active, onComplete }: LoginPanelProps) {
       lastAttemptProviderRef.current = provider;
       return startLogin(provider, options);
     },
-    [
-      finishActiveLoginEntryAttempt,
-      markLoginEntryAttemptStatus,
-      setOAuthError,
-      startLogin,
-    ],
+    [finishActiveLoginEntryAttempt, markLoginEntryAttemptStatus, setOAuthError, startLogin],
   );
 
-  const visibleProviders = useMemo(
-    () => resolveVisibleLoginProviders(providers),
-    [providers],
-  );
+  const visibleProviders = useMemo(() => resolveVisibleLoginProviders(providers), [providers]);
   const loginProvider = useMemo(
     () => resolveSingleLoginProvider(visibleProviders, loginRegion),
     [visibleProviders, loginRegion],
@@ -470,14 +525,7 @@ export function LoginPanel({ active, onComplete }: LoginPanelProps) {
       setOAuthError(null);
       void onComplete("oauth");
     }
-  }, [
-    active,
-    finishActiveLoginEntryAttempt,
-    onComplete,
-    reset,
-    setOAuthError,
-    user,
-  ]);
+  }, [active, finishActiveLoginEntryAttempt, onComplete, reset, setOAuthError, user]);
 
   useEffect(() => {
     if (!active) {
@@ -521,11 +569,7 @@ export function LoginPanel({ active, onComplete }: LoginPanelProps) {
   }, []);
 
   const handleCopyLoginLink = useCallback(async () => {
-    if (
-      !authorizeUrl ||
-      typeof navigator === "undefined" ||
-      !navigator.clipboard?.writeText
-    ) {
+    if (!authorizeUrl || typeof navigator === "undefined" || !navigator.clipboard?.writeText) {
       toast(intl.formatMessage({ id: "login.oauth.copyLinkFailed" }));
       return;
     }
@@ -571,9 +615,7 @@ export function LoginPanel({ active, onComplete }: LoginPanelProps) {
 
   return (
     <>
-      <LoginPanelHeader title={intl.formatMessage({ id: "login.title" })}>
-        {null}
-      </LoginPanelHeader>
+      <LoginPanelHeader title={intl.formatMessage({ id: "login.title" })}>{null}</LoginPanelHeader>
 
       {loginMode === "ruoyi" ? (
         <form
@@ -590,16 +632,18 @@ export function LoginPanel({ active, onComplete }: LoginPanelProps) {
               });
               if (result.ok) {
                 setPassword("");
-                setRuoyiNotice({
-                  kind: "success",
-                  message: intl.formatMessage({ id: "login.ruoyi.saved" }),
-                });
+                if (!ruoyiOnly) {
+                  setRuoyiNotice({
+                    kind: "success",
+                    message: intl.formatMessage({ id: "login.ruoyi.saved" }),
+                  });
+                  return;
+                }
+                return onComplete("ruoyi", result.displayName);
               } else {
                 setRuoyiNotice({
                   kind: "error",
-                  message:
-                    result.message ??
-                    intl.formatMessage({ id: "login.ruoyi.failed" }),
+                  message: result.message ?? intl.formatMessage({ id: "login.ruoyi.failed" }),
                 });
               }
             } catch {
@@ -639,9 +683,7 @@ export function LoginPanel({ active, onComplete }: LoginPanelProps) {
               type="button"
               className="absolute right-3 top-1/2 -translate-y-1/2 text-foreground-subtle hover:text-foreground"
               aria-label={intl.formatMessage({
-                id: passwordVisible
-                  ? "login.ruoyi.hidePassword"
-                  : "login.ruoyi.showPassword",
+                id: passwordVisible ? "login.ruoyi.hidePassword" : "login.ruoyi.showPassword",
               })}
               onClick={() => setPasswordVisible((visible) => !visible)}
             >
@@ -657,9 +699,7 @@ export function LoginPanel({ active, onComplete }: LoginPanelProps) {
             className="h-11 w-full rounded-lg text-ui-base font-medium"
             disabled={!username.trim() || !password || ruoyiBusy}
           >
-            {ruoyiBusy ? (
-              <LoaderCircle className="size-4 animate-spin" />
-            ) : null}
+            {ruoyiBusy ? <LoaderCircle className="size-4 animate-spin" /> : null}
             {intl.formatMessage({
               id: ruoyiBusy ? "welcome.loggingIn" : "welcome.login",
             })}
@@ -718,8 +758,7 @@ export function LoginPanel({ active, onComplete }: LoginPanelProps) {
                     data-testid={TID_OAUTH_LOGIN_BUTTON}
                     disabled={!loginProvider || !loginRegionReady}
                     onClick={() => {
-                      if (loginProvider && loginRegionReady)
-                        void startTrackedLogin(loginProvider);
+                      if (loginProvider && loginRegionReady) void startTrackedLogin(loginProvider);
                     }}
                   >
                     <span className="min-w-0 truncate">
@@ -893,9 +932,7 @@ function LoginPanelHeader({
       <div className="flex flex-col items-center gap-1 text-center">
         <h1 className="text-ui-xl font-semibold tracking-tight">{title}</h1>
         {description ? (
-          <p className="text-ui-base/relaxed text-foreground-subtle">
-            {description}
-          </p>
+          <p className="text-ui-base/relaxed text-foreground-subtle">{description}</p>
         ) : null}
       </div>
       {children}
@@ -942,9 +979,7 @@ function getProviderPriority(provider: OAuthProviderMeta): number {
   }
 }
 
-export function resolveVisibleLoginProviders(
-  providers: OAuthProviderMeta[],
-): OAuthProviderMeta[] {
+export function resolveVisibleLoginProviders(providers: OAuthProviderMeta[]): OAuthProviderMeta[] {
   // 保持 Z.ai 在前、BigModel 在后的稳定顺序。
   return [...providers].sort((left, right) => {
     return getProviderPriority(left) - getProviderPriority(right);
@@ -955,12 +990,8 @@ export function resolveSingleLoginProvider(
   providers: OAuthProviderMeta[],
   region: SingleLoginRegion,
 ): OAuthProviderMeta["id"] | null {
-  const providerId =
-    region === "domestic" ? ZAI_CN_PROVIDER_ID : ZAI_PROVIDER_ID;
-  return (
-    providers.find((provider) => provider.id === providerId && provider.enabled)
-      ?.id ?? null
-  );
+  const providerId = region === "domestic" ? ZAI_CN_PROVIDER_ID : ZAI_PROVIDER_ID;
+  return providers.find((provider) => provider.id === providerId && provider.enabled)?.id ?? null;
 }
 
 export function resolveLoginRetryProvider({

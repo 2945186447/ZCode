@@ -3,11 +3,15 @@
 ## Goal
 桌面端以 RuoYi 为唯一账号身份；登录后下发当前用户绑定的模型网关地址和 API Key，复用 ZCode Provider Runtime 自动配置并调用模型，逐步移除 ZCode OAuth、订阅和账号权益依赖。
 
+契约方向（首版）：桌面端直接调用 CPAMC 已绑定 Key 的推理网关，不增加 RuoYi 模型代理。RuoYi 待开发当前用户配置接口，建议 `GET /relay/key/my-gateway-config`，仅依据当前已认证身份查绑定，不接收 userId/Key ID，不要求 `system:key:edit`。按用户决定，内网首版接口可直接明文返回当前用户绑定的完整模型 Key 及服务端配置的 gatewayBaseUrl；暂不设计额外密钥交付安全机制，也暂不处理禁用/解绑/轮换后的客户端撤销与清理。不得返回管理 Token、上游凭据或其他用户配置。现有 bind/batch-bind/list 保持独立管理用途，不复用为用户配置接口。
+
+首版契约已确认：专属当前用户接口仅依据 RuoYi 当前登录身份返回本人配置，不接收 `userId`，并与管理接口分离。已绑定时 `data` 至少包含 `available: true`、服务端配置的 `gatewayBaseUrl` 和明文字段 `apiKey`；未绑定时返回 `{"code":200,"msg":"操作成功","data":{"available":false,"reason":"NOT_BOUND"}}`，不返回 Key。按用户决定，仅内网首版，禁用/解绑/轮换客户端清理暂不考虑。此契约确认不是后端实现授权。
+
 ## Next Step
-请用户提供实际推理网关的部署事实（推理 base URL、实际支持的 API 协议及模型清单来源），并说明当前用户绑定配置/凭据由哪个已部署接口提供；只需非敏感部署信息，不发送密码、token 或 API Key。未获确认前不猜测地址、不探测网络、不调用服务，也不把草案当作接口。
+进入最终 Electron/Host 运行时验收：验证 RuoYi 登录/恢复/退出、普通 Personal/API Key 模型请求、Settings、远程 workspace、通用 MCP，并抓取桌面请求确认官方 OAuth/订阅消费者均未触发。兼容性请求（force-update/公开 ClientConfig）单独记录，不再继续盲删源码。
 
 ## Current Phase
-Phase 3（只读核实 RuoYi 网关契约；等待部署事实）
+Phase 6（先剥离 ZCode 官方账号身份门禁；订阅与官方权益按能力另行处置）
 
 ## Phases
 
@@ -35,12 +39,17 @@ Phase 2 保留登录复测、renderer 视觉复核、认证测试和有效类型
 - [x] 确认列表只返回元数据，没有明文 Key、网关 URL、协议或模型字段
 - [x] 追踪 Key 创建：RuoYi 生成并保存，再写入 CPAMC 管理面
 - [x] 发现已有 DEH 集成设计草案，明确其地址与 Key 安全下发仍待确认
-- [ ] 确认实际推理网关 URL、协议以及模型清单来源
-- [ ] 确认是否已有当前用户配置/凭据接口；否则提出最小后端契约供确认
-- [ ] 明确网关地址是部署级还是用户级，确认首版单用户单 Key 的产品约束
+- [x] 确认实际推理服务根地址及公布的接口路径：用户提供 `http://192.168.110.43:8090/` 返回 `CLI Proxy API Server`，列出 `POST /v1/chat/completions`、`POST /v1/completions`、`GET /v1/models`；此为用户提供的部署事实，未由本轮网络调用独立验证。
+- [x] 确认用户说明 RuoYi 后台会向每个绑定用户下发 Key；实际用户配置下发接口尚不存在，后台待开发
+- [x] 对齐接口契约草案：管理接口与当前用户配置接口分开；配置读取仅依认证身份，不接受 userId/Key ID，不要求管理权限；状态明确；网关地址来自服务端配置
+- [x] 对齐凭据决策：内网首版由 RuoYi 用户接口明文返回本人完整模型 Key；客户端直连推理网关，不建设模型代理
+- [x] 确认最小响应契约：接口按当前 RuoYi 登录身份查询本人配置，不接收 `userId`，与管理接口分离；已绑定返回 `available:true`、`gatewayBaseUrl`、明文字段 `apiKey`；未绑定返回标准 Ajax 业务状态 `available:false`、`reason:"NOT_BOUND"`，不返回 Key
+- [x] 确认首版范围：内网使用；禁用/解绑/轮换后的客户端清理暂不考虑
+- [ ] 等待用户单独授权后端实现
+- [ ] 明确首版地址粒度与多绑定记录策略
 - **Status:** in_progress
 
-Phase 3 本轮按用户指示恢复为唯一当前调查阶段；源码/文档核查已完成，但部署级 URL、协议与模型来源仍待用户提供，因此不得标记 complete。Phase 2 的登录复测、renderer 视觉复核、认证测试和有效类型检查继续保留为未完成欠账，不主动启动应用。
+Phase 3 的最小契约现已由用户确认，管理接口继续独立，桌面直连网关、不建设代理。当前只等待用户明确是否授权实现后端接口；此前 Phase 2 登录/renderer/测试/typecheck 验证欠账仍未完成。
 
 ### Phase 4: Define RuoYi desktop session lifecycle
 - [ ] 定义独立的 RuoYi session/identity 状态，不伪造 ZCode OAuth UserInfo
@@ -60,13 +69,18 @@ Phase 3 本轮按用户指示恢复为唯一当前调查阶段；源码/文档�
 - **Status:** pending
 
 ### Phase 6: Replace ZCode OAuth identity dependencies
-- [ ] 逐项列出 user/OAuth/订阅消费者并分类：替换、保留本地、禁用、移除
-- [ ] 替换启动 OAuth 恢复、登录完成、侧栏、设置、快捷命令中的旧账号逻辑
-- [ ] 使用 RuoYi 身份或 provider 可用性等正确条件，而不是统一伪造 user
-- [ ] 语音、远控、插件商店等依赖官方后端的能力先核实/禁用，不靠放开前端门禁冒充可用
-- [ ] 保留本地工作区、会话、通用 Provider Runtime、手工配置
-- [ ] 验证无登录循环、无错误已登录状态、无后台旧账号恢复
-- **Status:** pending
+- [ ] 盘点并分类官方 ZCode App OAuth/JWT、通用第三方 OAuth、Provider API Key、本地 workspace/session/credential、订阅/购买/权益功能
+- [x] 更新登录/启动 spec 并完成首个源码切片：Desktop Root 不恢复/轮询/消费官方 OAuth 登录，Welcome 独立 RuoYi 表单，Provider 守卫不要求官方 user/domain，侧栏使用独立 RuoYi 成功投影；不构造 OAuth UserInfo
+- [x] 修复 RuoYi 登录成功不跳转：仅在默认 workspace 初始化失败时重置独立状态，成功路径不重新打开登录页；隔离桌面远控 OAuth 投影和 Web RuoYi 旧路径
+- [ ] 清理桌面官方账号 UI：Rewards、升级/购买入口、官方套餐重连/解绑按钮、官方账户弹窗及 OAuth 专属设置入口；保留通用 Provider/API Key/自定义端点和 RuoYi 登录
+- [ ] 运行候选 E2E 验证进入已有/默认工作区、OAuth 信号隔离、RuoYi 退出；本轮未获启动应用授权，未运行
+- [ ] 实现独立 RuoYi 服务端校验与重启恢复；当前 ruoyiLoginCompleted 仅本窗口本轮登录结果，不以 hasSession 冒充已验证
+- [ ] 保留独立第三方/MCP 授权、本地 credential、workspace/session；不因 UI 清理整包删除 IOAuth/订阅 wiring
+- [ ] 单独分类 usage/quota、MCP entitlement、Off-peak/dynamic workflow、远控身份通知；逐项替换、隐藏/禁用或保留，不整包删除 CodingPlan service
+- [x] 桌面 Settings 禁用个人 entitlement/企业 static-pricing 查询；desktop-local 与 desktop-attached-remote 的三项配置入口改为本地策略（Off-peak 关闭、dynamic workflow 按需并保留用户选择、request verification 空配置），服务级零 transport/credential 调用验证通过
+- [x] 桌面 ProviderConfigRuntime 仅装配 bundled/Personal 配置，切断 EndpointScoped/Remote synchronizer；两类桌面启动/force refresh 零 endpoint/transport 调用和 Personal provider 创建验证通过
+- [ ] 最后再清理已无消费者的官方 OAuth adapter、购买回调和服务注册
+- **Status:** in_progress
 
 ### Phase 7: Remove ZCode account ecosystem and verify
 - [ ] 新链路稳定后移除桌面 OAuth 登录/回调与不需要的订阅、购买、Rewards 等官方生态路径

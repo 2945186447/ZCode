@@ -217,6 +217,8 @@ export function buildPluginMcpServerItems(
   statusSnapshots: Record<string, ZCodeMcpServerStatusSnapshot> = {},
 ): PluginMcpServerItem[] {
   return plugins.flatMap((plugin) => {
+    // 旧 CLI 或已缓存的插件快照仍可能带回已移除的官方搜图声明。
+    if (plugin.id === "image-search@zcode-plugins-official") return [];
     const activeNames = new Set(plugin.mcpServerNames);
     const activeDisplayNames = new Set(
       plugin.mcpServerNames.flatMap((serverName) => [

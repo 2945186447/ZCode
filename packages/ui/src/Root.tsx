@@ -171,7 +171,7 @@ export function Root(props: RootProps) {
           <PlatformProvider platform={props.platform}>
             <StoreProvider
               broadcastService={props.services.broadcastService}
-              initialIsRestoringOAuthSession
+              initialIsRestoringOAuthSession={props.isDesktop !== true}
             >
               <TabStoreProvider>
                 <ProjectDirectoryProvider isDesktop={props.isDesktop}>
@@ -180,18 +180,25 @@ export function Root(props: RootProps) {
                       <AssistantCodeCommentFeatureProvider
                         enabled={props.assistantCodeCommentCardsEnabled}
                       >
-                        <CodingPlanUpgradeDialogProvider>
-                          <RewardsProvider desktop={props.isDesktop === true}>
+                        {props.isDesktop === true ? (
+                          <>
                             <RequestSecurityHost />
-                            <MarketingTouchProvider desktop={props.isDesktop === true}>
-                              <RemoteConnectionProgressProvider>
-                                <DataSyncDialogProvider>
-                                  <RootInner {...props} />
-                                </DataSyncDialogProvider>
-                              </RemoteConnectionProgressProvider>
-                            </MarketingTouchProvider>
-                          </RewardsProvider>
-                        </CodingPlanUpgradeDialogProvider>
+                            <RootInner {...props} />
+                          </>
+                        ) : (
+                          <CodingPlanUpgradeDialogProvider>
+                            <RewardsProvider desktop={false}>
+                              <RequestSecurityHost />
+                              <MarketingTouchProvider desktop={false}>
+                                <RemoteConnectionProgressProvider>
+                                  <DataSyncDialogProvider>
+                                    <RootInner {...props} />
+                                  </DataSyncDialogProvider>
+                                </RemoteConnectionProgressProvider>
+                              </MarketingTouchProvider>
+                            </RewardsProvider>
+                          </CodingPlanUpgradeDialogProvider>
+                        )}
                       </AssistantCodeCommentFeatureProvider>
                     </WebRemoteControlFeatureProvider>
                   </DiffsWorkerPoolProvider>
@@ -275,9 +282,58 @@ function RootInner({
     management: services.sourceServerManagementService,
   });
   const theme = useZCodeStore((state) => state.theme);
-  const user = useZCodeStore((state) => state.user);
+  const oauthUser = useZCodeStore((state) => state.user);
+  const user = isDesktop === true ? null : oauthUser;
+  const ruoyiLoginCompleted = useZCodeStore((state) => state.ruoyiLoginCompleted);
+  const setRuoyiLoginCompleted = useZCodeStore((state) => state.setRuoyiLoginCompleted);
+  const [ruoyiRestore, setRuoyiRestore] = useState<
+    "pending" | "ready" | "unavailable" | "host-outdated"
+  >("pending");
+  const [ruoyiRestoreAttempt, setRuoyiRestoreAttempt] = useState(0);
+  useEffect(() => {
+    if (isDesktop !== true) return;
+    if (ruoyiLoginCompleted) {
+      setRuoyiRestore("ready");
+      return;
+    }
+    let disposed = false;
+    setRuoyiRestore("pending");
+    void services.ruoyiAuthService.restoreSession().then(
+      (result) => {
+        if (disposed) return;
+        setRuoyiLoginCompleted(
+          result.status === "authenticated",
+          result.status === "authenticated" ? result.displayName : undefined,
+        );
+        setRuoyiRestore(result.status === "unavailable" ? "unavailable" : "ready");
+      },
+      (error: unknown) => {
+        if (disposed) return;
+        // 开发态 renderer 可热更新，仍运行的 Host 可能没有新 RPC 方法，重试网络无法解决。
+        const message = error instanceof Error ? error.message : String(error);
+        setRuoyiRestore(
+          message.includes("Method not found: restoreSession") ? "host-outdated" : "unavailable",
+        );
+      },
+    );
+    return () => {
+      disposed = true;
+    };
+  }, [
+    isDesktop,
+    ruoyiLoginCompleted,
+    ruoyiRestoreAttempt,
+    services.ruoyiAuthService,
+    setRuoyiLoginCompleted,
+  ]);
   const isRestoringOAuthSession = useZCodeStore((state) => state.isRestoringOAuthSession);
-  useWebRemoteControlAuthSync(platform, services.oauthService, user?.id, isRestoringOAuthSession);
+  useWebRemoteControlAuthSync(
+    platform,
+    services.oauthService,
+    user?.id,
+    isRestoringOAuthSession,
+    isDesktop !== true,
+  );
   const setUser = useZCodeStore((state) => state.setUser);
   const setIsRestoringOAuthSession = useZCodeStore((state) => state.setIsRestoringOAuthSession);
   const setOAuthError = useZCodeStore((state) => state.setOAuthError);
@@ -299,11 +355,13 @@ function RootInner({
   });
   const [welcomeScreenOpenReason, setWelcomeScreenOpenReason] =
     useState<WelcomeScreenOpenReason | null>(() =>
-      consumeZcodeJwtInvalidRestartMarker() ? "session-expired" : null,
+      isDesktop !== true && consumeZcodeJwtInvalidRestartMarker() ? "session-expired" : null,
     );
   const [providerFamilyDomainMigrationComplete, setProviderFamilyDomainMigrationComplete] =
     useState(false);
   const loginEntryRequest = useZCodeStore((state) => state.loginEntryRequest);
+  const clearLoginEntryRequest = useZCodeStore((state) => state.clearLoginEntryRequest);
+  const markLoginEntryAttemptStatus = useZCodeStore((state) => state.markLoginEntryAttemptStatus);
   const rootModelSelectionRead = useModelSelectionServiceView(services.modelSelectionService);
   const rootModelSelectionView =
     rootModelSelectionRead.state.status === "ready" ? rootModelSelectionRead.state.view : null;
@@ -556,6 +614,11 @@ function RootInner({
   const refreshProviderState = useRootProviderStateRefresh(services);
   useRootProviderSettingsSnapshot(services);
   useEffect(() => {
+    if (isDesktop === true) {
+      // 桌面 RuoYi 登录不以官方账号运行域迁移作为工作区恢复前提。
+      setProviderFamilyDomainMigrationComplete(true);
+      return;
+    }
     let disposed = false;
 
     void (async () => {
@@ -583,11 +646,12 @@ function RootInner({
     return () => {
       disposed = true;
     };
-  }, [refreshAppSettings, refreshProviderState, services]);
+  }, [isDesktop, refreshAppSettings, refreshProviderState, services]);
 
   const shouldPreferDirectoryBrowser = Boolean(preferDirectoryBrowser);
   const supportsEmbeddedBrowser = explicitSupportsEmbeddedBrowser ?? Boolean(isDesktop);
-  const isResolvingStartupAuthState = isRestoringOAuthSession;
+  const isResolvingStartupAuthState =
+    isDesktop === true ? ruoyiRestore !== "ready" : isRestoringOAuthSession;
   const rootProviderAvailability = resolveProviderAvailabilityState({
     modelSelectionView: rootModelSelectionView,
   });
@@ -604,6 +668,8 @@ function RootInner({
   const { startupCheckCompleted: providerAvailabilityStartupCheckCompleted } =
     useProviderAvailabilityLoginEntryGuard({
       enabled: providerAvailabilityLoginEntryGuardEnabled,
+      ruoyiOnly: isDesktop === true,
+      ruoyiLoginCompleted,
       user,
       isRestoringOAuthSession: isResolvingStartupAuthState || providerStartupSyncPending,
       providerFamilyDomain: appSettings?.providerFamilyDomain,
@@ -731,6 +797,7 @@ function RootInner({
     updateAppSettings,
     setOAuthError,
     setUser,
+    setRuoyiLoginCompleted,
     onProviderFamilyDomainClearedAfterLogout: () => {
       setWelcomeScreenOpenReason("logout-provider-required");
     },
@@ -1083,6 +1150,7 @@ function RootInner({
   }, [platform]);
 
   useRootOAuthEffects({
+    enabled: isDesktop !== true,
     accountIntentKey: JSON.stringify([
       user?.id,
       appSettings?.providerFamilyDomain,
@@ -1266,21 +1334,34 @@ function RootInner({
     }
     // 登录入口已从模态弹窗收敛为 WelcomeScreen。
     // provider 连接请求仍要先退出首次启动引导语义，避免连接完成后误创建默认 workspace。
+    if (isDesktop === true) {
+      // 旧官方购买登录意图不能悬挂等待，也不能用 RuoYi 成功冒充 OAuth 成功。
+      markLoginEntryAttemptStatus(loginEntryRequest.id, "cancelled");
+      clearLoginEntryRequest(loginEntryRequest.id);
+    }
     setWelcomeScreenOpenReason("provider-request");
-  }, [loginEntryRequest]);
+  }, [clearLoginEntryRequest, isDesktop, loginEntryRequest, markLoginEntryAttemptStatus]);
 
   // 登录入口不依赖会话；保持引用稳定，避免草稿更新穿透侧栏 memo。
   const handleOpenLoginEntry = useCallback(() => {
     setWelcomeScreenOpenReason("manual-login");
   }, []);
   const handleWelcomeScreenComplete = useCallback(
-    async (reason: LoginCompleteReason) => {
-      await refreshAppSettings();
-      if (
-        welcomeScreenOpenReason !== "startup-provider-required" ||
-        workspaceShellPath ||
-        !allowOpenWorkspace
-      ) {
+    async (reason: LoginCompleteReason, ruoyiDisplayName?: string) => {
+      if (reason === "ruoyi") {
+        setRuoyiLoginCompleted(true, ruoyiDisplayName);
+      }
+      try {
+        await refreshAppSettings();
+      } catch (error) {
+        if (reason !== "ruoyi") throw error;
+        logger.warn("[Root] RuoYi 登录成功，设置刷新失败", { error });
+      }
+      if (reason !== "ruoyi" && welcomeScreenOpenReason !== "startup-provider-required") {
+        setWelcomeScreenOpenReason(null);
+        return;
+      }
+      if (workspaceShellPath || !allowOpenWorkspace) {
         setWelcomeScreenOpenReason(null);
         return;
       }
@@ -1292,14 +1373,19 @@ function RootInner({
           error,
           reason,
         });
-      } finally {
-        setWelcomeScreenOpenReason(null);
+        if (reason === "ruoyi") {
+          setRuoyiLoginCompleted(false);
+          setWelcomeScreenOpenReason("manual-login");
+          return;
+        }
       }
+      setWelcomeScreenOpenReason(null);
     },
     [
       allowOpenWorkspace,
       handleEnsureConversationWorkspace,
       refreshAppSettings,
+      setRuoyiLoginCompleted,
       welcomeScreenOpenReason,
       workspaceShellPath,
     ],
@@ -1525,13 +1611,33 @@ function RootInner({
     onCreateTask: handleCreateTask,
     onOpenWorkspace: handleOpenWorkspace,
     allowOpenWorkspace,
-    onLogin: !user ? handleOpenLoginEntry : undefined,
-    onLogout: user ? handleLogout : undefined,
+    onLogin: !(isDesktop ? ruoyiLoginCompleted : user) ? handleOpenLoginEntry : undefined,
+    onLogout: (isDesktop ? ruoyiLoginCompleted : user) ? handleLogout : undefined,
     user,
   };
 
   if (credentialRecovery.state) return <CredentialStoreRecovery recovery={credentialRecovery} />;
-
+  if (isDesktop === true && (ruoyiRestore === "unavailable" || ruoyiRestore === "host-outdated")) {
+    return (
+      <RootShell>
+        <div className="flex h-full flex-col items-center justify-center gap-4">
+          <p role="alert" className="text-ui-base text-foreground-subtle">
+            {intl.formatMessage({
+              id:
+                ruoyiRestore === "host-outdated"
+                  ? "login.ruoyi.hostOutdated"
+                  : "login.ruoyi.restoreUnavailable",
+            })}
+          </p>
+          {ruoyiRestore === "unavailable" && (
+            <Button onClick={() => setRuoyiRestoreAttempt((attempt) => attempt + 1)}>
+              {intl.formatMessage({ id: "common.retry" })}
+            </Button>
+          )}
+        </div>
+      </RootShell>
+    );
+  }
   // 退出中阻断态复用启动画面：与重启后的启动画面视觉连续，且不渲染登录页或工作区。
   if (isStartupRenderBlocked || isLogoutRelaunchPending) {
     const loadingLabel = intl.formatMessage({ id: "common.loading" });
@@ -1556,7 +1662,7 @@ function RootInner({
         {requestSecurityBridgeNode}
         {remoteConnectionDialog}
         {directoryBrowserDialog}
-        <WelcomeScreen onComplete={handleWelcomeScreenComplete} />
+        <WelcomeScreen ruoyiOnly={isDesktop === true} onComplete={handleWelcomeScreenComplete} />
       </RootShell>
     );
   }
@@ -1668,8 +1774,10 @@ function RootInner({
                 allowRemoteWorkspace={allowRemoteWorkspace}
                 handleBackFromSettings={handleBackFromSettings}
                 handleOpenTaskFromSettings={handleOpenTaskFromSettings}
-                handleLogout={user ? handleLogout : undefined}
-                onLogin={!user ? handleOpenLoginEntry : undefined}
+                handleLogout={(isDesktop ? ruoyiLoginCompleted : user) ? handleLogout : undefined}
+                onLogin={
+                  !(isDesktop ? ruoyiLoginCompleted : user) ? handleOpenLoginEntry : undefined
+                }
                 user={user}
                 reconnectingRemoteWorkspaceKeys={reconnectingRemoteWorkspaceKeys}
                 remoteWorkspaceRecoveryByWorkspaceKey={remoteWorkspaceRecoveryByWorkspaceKey}

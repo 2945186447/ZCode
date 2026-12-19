@@ -235,9 +235,17 @@ export const useOffPeakTaskStore = create<OffPeakTaskState>((set, get) => ({
           await initializationReady;
           if (generation !== eligibilityGeneration) continue;
           try {
+            const grayConfig = get().grayConfig;
+            if (!grayConfig?.enabled) {
+              set({
+                codingPlanSupport: null,
+                takeNumberAvailability: null,
+                takeNumberAvailabilityStatus: "idle",
+              });
+              continue;
+            }
             const codingPlanSupport = await currentService.getCodingPlanSupport();
             if (generation !== eligibilityGeneration) continue;
-            const grayConfig = get().grayConfig;
             const shouldReadAvailability =
               grayConfig?.enabled &&
               (grayConfig.codingPlanActive === true || codingPlanSupport.supported === true);

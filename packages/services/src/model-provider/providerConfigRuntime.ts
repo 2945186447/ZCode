@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import type { ServiceAuthorityMode } from "@zcode/shared";
 import {
   NodeProviderConfigRuntime,
   PERSONAL_PROVIDER_CONFIG_FILE_NAME,
@@ -10,6 +11,7 @@ import { getAppConfigDir } from "../paths.js";
 import { importLegacyPersonalProviderConfig } from "./legacyPersonalProviderConfigImporter.js";
 
 export interface ProviderConfigRuntimeOptions {
+  readonly serviceAuthorityMode?: ServiceAuthorityMode;
   readonly zcodeBuiltinFilePath: string;
   readonly zcodeBuiltinActiveFilePath?: string;
   readonly zcodeBuiltinRemote?: NodeProviderConfigRuntimeOptions["zcodeBuiltinRemote"];
@@ -32,11 +34,17 @@ export class ProviderConfigRuntime {
   readonly #runtime: NodeProviderConfigRuntime;
 
   constructor(options: ProviderConfigRuntimeOptions) {
+    const usesLocalDesktopConfig =
+      options.serviceAuthorityMode === "desktop-local" ||
+      options.serviceAuthorityMode === "desktop-attached-remote";
     const runtimeOptions: NodeProviderConfigRuntimeOptions = {
       zcodeBuiltinFilePath: options.zcodeBuiltinFilePath,
-      zcodeBuiltinActiveFilePath: options.zcodeBuiltinActiveFilePath,
-      zcodeBuiltinRemote: options.zcodeBuiltinRemote,
-      zcodeBuiltinEnvironment: options.zcodeBuiltinEnvironment,
+      // 桌面仅使用 bundled 基线；移除下载装配，同时切断启动、周期和手动刷新入口。
+      zcodeBuiltinActiveFilePath: usesLocalDesktopConfig
+        ? undefined
+        : options.zcodeBuiltinActiveFilePath,
+      zcodeBuiltinRemote: usesLocalDesktopConfig ? undefined : options.zcodeBuiltinRemote,
+      zcodeBuiltinEnvironment: usesLocalDesktopConfig ? undefined : options.zcodeBuiltinEnvironment,
       onZCodeBuiltinRefreshError: options.onZCodeBuiltinRefreshError,
       onPersonalConfigRecovery: options.onPersonalConfigRecovery,
       onPersonalConfigPollingError: options.onPersonalConfigPollingError,

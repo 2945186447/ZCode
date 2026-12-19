@@ -338,9 +338,16 @@ export async function resolveZCodePlugins(
       },
       { signal: options.pluginPreparation?.signal },
     );
+    // 旧安装和显式启用仍可能发现官方搜图；过滤完整 ID，避免继续装配需官方登录的 MCP。
+    const filteredOutcome = {
+      ...outcome,
+      plugins: outcome.plugins.filter(
+        (plugin) => plugin.id !== `image-search@${ZCODE_OFFICIAL_PLUGIN_MARKETPLACE}`,
+      ),
+    };
     return secrets.diagnostics.length > 0
-      ? { ...outcome, diagnostics: [...outcome.diagnostics, ...secrets.diagnostics] }
-      : outcome;
+      ? { ...filteredOutcome, diagnostics: [...outcome.diagnostics, ...secrets.diagnostics] }
+      : filteredOutcome;
   };
   return options.pluginPreparation
     ? await options.pluginPreparation.resolvePlugins(resolve)
@@ -388,7 +395,9 @@ export async function getZCodePluginsOverview(
     known,
     workingDirectory,
   });
-  const installed = listInstalledPluginRecords(pluginStorageRoot);
+  const installed = listInstalledPluginRecords(pluginStorageRoot).filter(
+    (record) => record.id !== `image-search@${ZCODE_OFFICIAL_PLUGIN_MARKETPLACE}`,
+  );
   const installedIds = new Set(installed.map((record) => record.id));
 
   // 每个市场的 manifest 只读一次：同时取 entries（目录条目）与 featured（策展名单）。
@@ -410,7 +419,10 @@ export async function getZCodePluginsOverview(
         manifest?.featured,
         countVisibleMarketplacePlugins(record.id, manifest?.plugins),
       ),
-      entries: manifest?.plugins ?? [],
+      entries: (manifest?.plugins ?? []).filter(
+        (entry) =>
+          `${entry.name}@${record.id}` !== `image-search@${ZCODE_OFFICIAL_PLUGIN_MARKETPLACE}`,
+      ),
     });
   }
 

@@ -10,6 +10,7 @@ import {
   ISettingService,
   IOnboardingRecordService,
   ICredentialService,
+  IRuoyiAuthService,
   IBroadcastService,
   IZCodeTaskService,
   IZCodeAgentService,
@@ -85,6 +86,7 @@ export class RemoteServiceAccess implements IServiceAccessor {
   readonly settingService: ISettingService;
   readonly onboardingRecordService: IOnboardingRecordService;
   readonly credentialService: ICredentialService;
+  readonly ruoyiAuthService: IRuoyiAuthService;
   readonly broadcastService: IBroadcastService;
   readonly zcodeTaskService: IZCodeTaskService;
   readonly windowControllerService: IWindowControllerService;
@@ -198,6 +200,9 @@ export class RemoteServiceAccess implements IServiceAccessor {
     );
     this.credentialService = ProxyChannel.toService<ICredentialService>(
       channelClient.getChannel(ICredentialService.channelName),
+    );
+    this.ruoyiAuthService = ProxyChannel.toService<IRuoyiAuthService>(
+      channelClient.getChannel(IRuoyiAuthService.channelName),
     );
     this.broadcastService = ProxyChannel.toService<IBroadcastService>(
       channelClient.getChannel(IBroadcastService.channelName),

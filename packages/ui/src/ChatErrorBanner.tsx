@@ -1,7 +1,6 @@
 import { resolveRequestSecurityErrorMessageId } from "@/request-security-edition/errors.js";
 import { getRemoteConnectionFailureCode } from "@/lib/remoteWorkspaceServiceError.js";
 import { formatRemoteConnectionError } from "@/lib/remoteConnectionPresentation.js";
-import { CodingPlanEntryButton } from "@/settings/CodingPlanEntryButton.js";
 /**
  * ChatErrorBanner — 错误提示组件
  *
@@ -18,7 +17,7 @@ import {
   TID_CHAT_ERROR_BANNER,
   TID_CHAT_ERROR_HOOK_ICON,
 } from "@zcode/shared/test-ids";
-import { AnchorIcon, InfoIcon, RocketIcon, SettingsIcon, X } from "lucide-react";
+import { AnchorIcon, InfoIcon, SettingsIcon, X } from "lucide-react";
 import { useZCodeIntl } from "./i18n/IntlProvider.js";
 import type { IntlInstance } from "./i18n/IntlProvider.js";
 import { Button } from "./components/ui/button.js";
@@ -174,8 +173,8 @@ export function resolveChatErrorBannerDisplayMessage(
 export function shouldSuppressChatErrorBanner(
   error: Pick<ZCodeUiError, "code" | "message">,
 ): boolean {
-  // 只有历史恢复残留的模型不可用提示才隐藏；当前发送/草稿报错需要展示，
-  // 否则 registry 移除模型后用户会看到“请求没返回”而没有任何可操作反馈。
+  // 缺模型属于配置状态，不再渲染缺模型横幅及其配置/升级按钮。
+  if (isModelConfigMissingError(error)) return true;
   return Boolean(
     error.code === "ZCODE_RUNTIME_MODEL_UNAVAILABLE" &&
     HISTORICAL_MODEL_UNAVAILABLE_MESSAGES.some((message) => error.message.includes(message)),
@@ -189,7 +188,6 @@ export function ChatErrorBanner({
   retryDisabled,
   onDismiss,
   onOpenModelSettings,
-  onOpenUpgrade,
   modelConfigTarget = "local",
   onReconnect,
   remoteKind,
@@ -321,34 +319,17 @@ export function ChatErrorBanner({
         </div>
 
         {modelConfigMissing ? (
-          <>
-            {onOpenUpgrade ? (
-              <CodingPlanEntryButton
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={onOpenUpgrade}
-                className={cn(actionButtonClassName, "gap-1.5")}
-                aria-label={intl.formatMessage({
-                  id: "chat.quota.action.upgrade",
-                })}
-              >
-                <RocketIcon className="size-3.5" />
-                {intl.formatMessage({ id: "chat.quota.action.upgrade" })}
-              </CodingPlanEntryButton>
-            ) : null}
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={onOpenModelSettings}
-              className={cn(actionButtonClassName, "gap-1.5")}
-              aria-label={intl.formatMessage({ id: "chat.error.setModels" })}
-            >
-              <SettingsIcon className="size-3.5" />
-              {intl.formatMessage({ id: "chat.error.setModels" })}
-            </Button>
-          </>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={onOpenModelSettings}
+            className={cn(actionButtonClassName, "gap-1.5")}
+            aria-label={intl.formatMessage({ id: "chat.error.setModels" })}
+          >
+            <SettingsIcon className="size-3.5" />
+            {intl.formatMessage({ id: "chat.error.setModels" })}
+          </Button>
         ) : null}
 
         {!modelConfigMissing && error.detail ? (

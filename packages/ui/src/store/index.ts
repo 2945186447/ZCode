@@ -171,7 +171,12 @@ export interface ZCodeState {
   notificationSoundEnabled: boolean;
   setNotificationSoundEnabled: (enabled: boolean) => void;
 
-  /** 当前用户信息 */
+  /** 当前窗口经 RuoYi 登录或启动服务端校验后的会话投影，token 仅由 Host 持久化。 */
+  ruoyiLoginCompleted: boolean;
+  ruoyiDisplayName: string | null;
+  setRuoyiLoginCompleted: (completed: boolean, displayName?: string) => void;
+
+  /** 当前官方 OAuth 用户信息；RuoYi 不写入该字段。 */
   user: UserInfo | null;
   /** 用户由未登录进入登录态时递增；连接额外 provider 不会误判为重新登录。 */
   authSessionSeq: number;
@@ -397,6 +402,14 @@ export function createZCodeStore(
       persistTaskNotificationSoundEnabled(enabled);
       set({ notificationSoundEnabled: enabled });
     },
+
+    ruoyiLoginCompleted: false,
+    ruoyiDisplayName: null,
+    setRuoyiLoginCompleted: (completed, displayName) =>
+      set({
+        ruoyiLoginCompleted: completed,
+        ruoyiDisplayName: completed ? (displayName ?? null) : null,
+      }),
 
     user: null,
     authSessionSeq: 0,

@@ -27,7 +27,9 @@ export function createMarketingTouchService(options: {
   baseUrl: string;
   appVersion: string;
   onSnapshot?: (snapshot: ReturnType<typeof parseMarketingTouchResponse>) => void;
+  enabled?: boolean;
 }): IMarketingTouchService {
+  const enabled = options.enabled !== false;
   let previousToken: string | undefined;
   let scope = randomUUID();
   async function context(locale: Locale) {
@@ -49,6 +51,14 @@ export function createMarketingTouchService(options: {
   }
   return {
     async query({ locale }) {
+      if (!enabled)
+        return {
+          serverTime: Date.now(),
+          language: locale,
+          deliveries: [],
+          rejectedCount: 0,
+          scope: "disabled",
+        };
       const identity = await context(locale);
       const url = new URL("/api/v1/marketing/touch", options.baseUrl);
       url.searchParams.set("seq", String(bootRequestSeq++));
@@ -65,6 +75,7 @@ export function createMarketingTouchService(options: {
       return { ...snapshot, scope: identity.scope };
     },
     async report(input) {
+      if (!enabled) return;
       const parsed = reportSchema.parse(input);
       const identity = await context(parsed.locale);
       // 领取期间账号可能已切换；禁止把旧操作用新凭据上报，也不向 UI 暴露凭据。

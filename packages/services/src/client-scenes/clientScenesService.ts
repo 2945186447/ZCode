@@ -5,11 +5,15 @@ import type { ClientScenesResponse, IClientScenesService } from "./clientScenes.
 
 export function createClientScenesService(dependencies: {
   apiClient: ApiClient;
+  enabled?: boolean;
 }): IClientScenesService {
+  const enabled = dependencies.enabled !== false;
   return {
     list: () =>
-      readApiJson<ClientScenesResponse>(dependencies.apiClient, ZCODE_CLIENT_SCENES_URL, {
-        method: "GET",
-      }),
+      enabled
+        ? readApiJson<ClientScenesResponse>(dependencies.apiClient, ZCODE_CLIENT_SCENES_URL, {
+            method: "GET",
+          })
+        : Promise.resolve({ code: 200, msg: "", data: [] }),
   };
 }

@@ -181,6 +181,18 @@ export function buildHighspeedTurnExecution(params: {
   };
 }
 
+export function createUnsupportedHighspeedCardService(): IHighspeedCardService {
+  return {
+    prepareTurn: async () => ({ kind: "fallback", reason: "unavailable", nextDrawAt: null }),
+    getSnapshot: async () => ({ card: null, nextDrawAt: null, drawing: false }),
+    invalidateCard: async () => false,
+    getCurrentOwnerKey: async () => null,
+    healthy: async () => {
+      throw new Error("highspeed.unavailable");
+    },
+  };
+}
+
 export class HighspeedCardService implements IHighspeedCardService {
   private readonly transport: HighspeedServiceTransport;
   private readonly now: () => number;

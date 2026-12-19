@@ -84,6 +84,7 @@ export { IRuoyiAuthService } from "./ruoyi-auth/ruoyiAuth.js";
 export type {
   RuoyiLoginInput,
   RuoyiLoginResult,
+  RuoyiSessionResult,
 } from "./ruoyi-auth/ruoyiAuth.js";
 
 export { ISourceServerWorkspaceService } from "./source-server-workspace/sourceServerWorkspace.js";

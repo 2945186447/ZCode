@@ -79,12 +79,8 @@ import {
   useOptionalProjectDirectory,
 } from "@/project-sidebar/index.js";
 import { resolveRecentRemoteProjectPreference } from "@/project-sidebar/remote-project-connection.js";
-import {
-  SettingsShareManagement,
-  type SettingsShareTaskTarget,
-} from "@/conversation-share-interaction/SettingsShareManagement.js";
 import { ModelProviderSection } from "@/settings/ModelProviderSection.js";
-import { useCodingPlanUpgradeDialog } from "@/settings/CodingPlanUpgradeDialogProvider.js";
+import { useOptionalCodingPlanUpgradeDialog } from "@/settings/CodingPlanUpgradeDialogProvider.js";
 import { useEnterpriseCodingPlanProducts } from "@/settings/model-provider-section/useEnterpriseCodingPlanProducts.js";
 import { UsageStatsSection, type UsageStatsSectionTab } from "@/settings/UsageStatsSection.js";
 import {
@@ -180,33 +176,36 @@ function SettingsUsageProviderTabs({
   activeTab,
   codingPlanSources,
   onTabChange,
+  hideOfficialPlans = false,
 }: {
   activeTab: UsageStatsSectionTab;
   codingPlanSources: CodingPlanUsageSource[];
   onTabChange: (tab: UsageStatsSectionTab) => void;
+  hideOfficialPlans?: boolean;
 }) {
   const { intl } = useZCodeIntl();
+  const visibleCodingPlanSources = hideOfficialPlans ? [] : codingPlanSources;
   const tabItems = [
     {
       id: "app" as const,
       label: intl.formatMessage({ id: "settings.usage.tab.appUsage" }),
     },
-    ...codingPlanSources.map((source, index) => ({
+    ...visibleCodingPlanSources.map((source, index) => ({
       id: createSettingsUsageCodingPlanTabId(source.id),
       label: resolveSettingsUsageCodingPlanTabLabel({
         defaultLabel: intl.formatMessage({
           id: "settings.usage.tab.codingPlan",
         }),
         hasMultiplePersonalSources:
-          codingPlanSources.filter((item) => !isTeamCodingPlanUsageSource(item)).length > 1,
+          visibleCodingPlanSources.filter((item) => !isTeamCodingPlanUsageSource(item)).length > 1,
         index,
         source,
       }),
     })),
   ];
   const visibleActiveTab =
-    activeTab === "codingPlan" && codingPlanSources[0]
-      ? createSettingsUsageCodingPlanTabId(codingPlanSources[0].id)
+    activeTab === "codingPlan" && visibleCodingPlanSources[0]
+      ? createSettingsUsageCodingPlanTabId(visibleCodingPlanSources[0].id)
       : activeTab;
 
   return (
@@ -318,7 +317,6 @@ export function SettingsPage({
   windowsWindowControlsRightPaddingPx: _windowsWindowControlsRightPaddingPx,
   captionWorkspacePath,
   onBack,
-  onOpenTask,
   onCreateTask,
   onOpenWorkspace,
   onOpenRemoteWorkspace,
@@ -334,8 +332,6 @@ export function SettingsPage({
   windowsWindowControlsRightPaddingPx?: number;
   captionWorkspacePath?: string | null;
   onBack?: () => void;
-  /** 设置页内跳转到指定会话（分享管理「跳转对话」）；Root 注入。 */
-  onOpenTask?: (target: SettingsShareTaskTarget) => void;
   onCreateTask?: (request?: CreateTaskRequest) => void;
   onOpenWorkspace?: () => void;
   onOpenRemoteWorkspace?: (preference?: RemoteConnectionOpenPreference) => void;
@@ -512,6 +508,7 @@ export function SettingsPage({
   );
   const usageZaiEntitlement = useUsageEntitlement({
     enabled:
+      !isDesktop &&
       activeSection === "usage" &&
       !usageProviderSettingsLoading &&
       Boolean(usageZaiProviderFingerprint),
@@ -531,6 +528,7 @@ export function SettingsPage({
   });
   const usageBigmodelEntitlement = useUsageEntitlement({
     enabled:
+      !isDesktop &&
       activeSection === "usage" &&
       !usageProviderSettingsLoading &&
       Boolean(usageBigmodelProviderFingerprint),
@@ -551,12 +549,20 @@ export function SettingsPage({
   // 商品门禁，导致仅有 Team Plan 的账号仍然没有 Usage 来源。企业商品只依赖对应的
   // Team Account Provider，个人额度继续依赖 Individual Provider，避免两个产品身份串线。
   const usageBigmodelEnterpriseProducts = useEnterpriseCodingPlanProducts({
-    enabled: !usageProviderSettingsLoading && Boolean(usageBigmodelTeamProviderFingerprint),
+    enabled:
+      !isDesktop &&
+      activeSection === "usage" &&
+      !usageProviderSettingsLoading &&
+      Boolean(usageBigmodelTeamProviderFingerprint),
     authenticated: true,
     family: "bigmodel",
   });
   const usageZaiEnterpriseProducts = useEnterpriseCodingPlanProducts({
-    enabled: !usageProviderSettingsLoading && Boolean(usageZaiTeamProviderFingerprint),
+    enabled:
+      !isDesktop &&
+      activeSection === "usage" &&
+      !usageProviderSettingsLoading &&
+      Boolean(usageZaiTeamProviderFingerprint),
     authenticated: true,
     family: "zai",
   });
@@ -660,7 +666,7 @@ export function SettingsPage({
       : resolveSettingsUsageCodingPlanSourceId(usageActiveTab);
   const selectedUsageCodingPlanSource =
     usageCodingPlanSources.find((source) => source.id === selectedUsageCodingPlanSourceId) ?? null;
-  const showUsageCodingPlanTab = usageCodingPlanSources.length > 0;
+  const showUsageCodingPlanTab = !isDesktop && usageCodingPlanSources.length > 0;
   const checkingUsageZaiCodingPlanTab = Boolean(
     usageZaiProviderFingerprint &&
     (usageZaiEntitlement.loading || (!usageZaiEntitlement.snapshot && !usageZaiEntitlement.error)),
@@ -677,7 +683,8 @@ export function SettingsPage({
     usageBigmodelEnterpriseProducts.loading ||
     usageZaiEnterpriseProducts.loading;
   const [initialModelProviderTarget] = useState(() => consumePendingSettingsModelProviderTarget());
-  const { openCodingPlanUpgrade } = useCodingPlanUpgradeDialog();
+  const upgradeDialog = useOptionalCodingPlanUpgradeDialog();
+  const openCodingPlanUpgrade = upgradeDialog?.openCodingPlanUpgrade;
   const [pendingModelProviderTarget, setPendingModelProviderTarget] = useState<
     SettingsModelProviderTarget | undefined
   >(() => initialModelProviderTarget);
@@ -716,7 +723,7 @@ export function SettingsPage({
         : "app",
     );
   }, [selectedUsageCodingPlanSource, usageActiveTab, usageCodingPlanSources]);
-  const setNewUserOnboardingOpen = useZCodeStore((state) => state.setNewUserOnboardingOpen);
+  const visibleUsageActiveTab: UsageStatsSectionTab = isDesktop ? "app" : usageActiveTab;
   // 「通用」页「打开引导」打开职业引导；迁移向导只从数据同步页「迁移」进入。
   const openOccupationOnboarding = () => setNewUserOnboardingOpen(true);
   const requestMigrationDialog = useZCodeStore((state) => state.requestOnboardingDialog);
@@ -749,6 +756,7 @@ export function SettingsPage({
       providerId: string,
       funnelContext?: import("@/lib/codingPlanFunnelTelemetry.js").CodingPlanFunnelContext,
     ) => {
+      if (!openCodingPlanUpgrade) return;
       openCodingPlanUpgrade({
         providerId,
         funnelContext,
@@ -1560,7 +1568,7 @@ export function SettingsPage({
               {/* Bug 原因：Windows/Linux 设置页仍保留旧 caption 下箭头，与主界面和 macOS 的帮助入口不一致。
                   统一复用问号帮助按钮，并让它在普通 flex 流中紧邻自绘窗控。
                   Settings 的独立标题层还需计入 4px 外层留白和 1px 边框，才能与 Workspace 控制组对齐。 */}
-              <WorkspaceHelpMenuButton isDesktop={Boolean(isDesktop)} />
+              {isDesktop ? null : <WorkspaceHelpMenuButton isDesktop={Boolean(isDesktop)} />}
               <DesktopWindowControls />
             </div>
           ) : null}
@@ -1717,7 +1725,7 @@ export function SettingsPage({
                   onThemeChange={handleFooterThemeChange}
                   onSettingsButtonClick={onBack}
                   onUsageClick={handleOpenUsageSettings}
-                  onUpgradeClick={handleOpenCodingPlanUpgradeSettings}
+                  onUpgradeClick={isDesktop ? undefined : handleOpenCodingPlanUpgradeSettings}
                   onLogin={onLogin}
                   onLogout={onLogout}
                   settingsButtonMode="back"
@@ -1827,8 +1835,9 @@ export function SettingsPage({
                                 ) : null}
                                 {activeSection === "usage" ? (
                                   <SettingsUsageProviderTabs
-                                    activeTab={usageActiveTab}
+                                    activeTab={visibleUsageActiveTab}
                                     codingPlanSources={usageCodingPlanSources}
+                                    hideOfficialPlans={Boolean(isDesktop)}
                                     onTabChange={handleUsageTabSelect}
                                   />
                                 ) : null}
@@ -2123,6 +2132,7 @@ export function SettingsPage({
                                   localModelProviderConnectivityWorkspacePath
                                 }
                                 connectivityWorkspaceRequired={isRemoteModelProviderWorkspace}
+                                isDesktop={Boolean(isDesktop)}
                                 pendingModelProviderTarget={pendingModelProviderTarget}
                                 onConsumePendingModelProviderTarget={() =>
                                   setPendingModelProviderTarget(undefined)
@@ -2213,23 +2223,16 @@ export function SettingsPage({
                               />
                               <ArchiveManagement />
                             </div>
-                          ) : activeSection === "shares" ? (
-                            <SettingsShareManagement
-                              signedIn={Boolean(user)}
-                              onLogin={onLogin}
-                              onOpenTask={onOpenTask}
-                            />
                           ) : activeSection === "worktrees" && isDesktop ? (
                             <WorktreesSettingsSection
                               key={`worktrees:${settingsSectionNavigationVersion}`}
                               workspacePath={activeWorkspacePath}
                               workspaceIdentity={activeWorkspaceIdentity}
                               {...(worktreesTarget ? { initialTarget: worktreesTarget } : {})}
-                              {...(onOpenTask ? { onOpenTask } : {})}
                             />
                           ) : activeSection === "usage" ? (
                             <UsageStatsSection
-                              activeTab={usageActiveTab}
+                              activeTab={visibleUsageActiveTab}
                               providerSourcesLoading={usageProviderSettingsLoading}
                               selectedCodingPlanSource={selectedUsageCodingPlanSource}
                               workspaceIdentity={activeWorkspaceIdentity}

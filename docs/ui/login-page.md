@@ -1,10 +1,76 @@
 # Login Page
 
+启动恢复验收使用合成凭据与响应覆盖以下场景：有效 `/getInfo` 恢复成功；无 token 不请求后端；HTTP/body 401 清理会话；网络失败及畸形响应保留 token 并可重试；并发恢复和随后登录按 Host 顺序完成。实际桌面重启恢复需由用户正常重开应用验收。
+
 ## RuoYi 桌面开发登录地址
 
 桌面开发态 RuoYi 登录服务默认使用 `http://localhost:8080`，由 Main 通过 `ZCODE_RUOYI_BASE_URL` 传给 Host；显式环境变量和本地环境文件仍可覆盖默认值。修改启动环境后需重新启动桌面 Main/Host 才生效，不能仅刷新 renderer。打包态不新增 localhost 回退。
 
 本次连接回归场景：本地 RuoYi 在 8080 监听、8082 无监听且没有地址覆盖时，登录请求应发往 8080 的 `/login`；本机开发覆盖也应指向实际监听地址。验证服务可达性不使用真实账号；实际登录由用户自行输入凭据，确认不再提示连接服务失败。成功保存 token 不代表已经接入用户恢复、自动网关配置或工作台跳转。
+
+登录成功后行为：
+
+- RuoYi 登录成功并安全保存 token 后，不停留在登录页显示成功提示，而是调用 Root 的统一完成回调。
+- Root 刷新应用设置；已有本地 workspace 则返回该 workspace；没有 workspace 且允许本地打开时，确保并进入默认 workspace；随后关闭 WelcomeScreen。
+- 这只代表 RuoYi token 已保存，不代表模型网关 Key 已同步或模型已可用；Provider readiness 继续负责呈现模型配置状态。不伪造 ZCode OAuth user。
+
+## RuoYi 当前用户昵称
+
+首次登录和重开恢复由 Host 通过 Bearer token 调用 `/getInfo`。桌面侧栏优先显示 `user.nickName`，为空时显示 `user.userName`；首次登录的资料请求暂不可用时仍可进入工作区，显示本次输入的用户名。明确 401 不进入工作区。窗口只接收展示名，退出时清除，不使用官方 OAuth 用户对象，也不调用网关配置接口。
+
+## RuoYi 启动会话恢复
+
+Host 持久化 `ruoyi:access_token`，桌面启动先调用 `restoreSession()`，由 Host 用 `Authorization: Bearer <token>` 请求 `/getInfo`。HTTP 200、业务 code=200 且 user 含 userId/userName 才恢复窗口登录投影。HTTP 或业务 code=401 时删除该 RuoYi token 并要求重新登录。无本地 token 返回未登录；超时、网络失败、非 401 服务端异常和无效响应返回 unavailable，保留凭据，界面提供重试。启动恢复完成前阻塞桌面工作区及 Provider 登录入口判定。
+
+login/logout/restore 在同一 Host 内串行，避免旧恢复响应删除后续登录的 token。renderer 卸载或登录状态改变后忽略过期恢复结果。token 始终留在 Host；Store 只保存经登录或服务端校验后的窗口投影，不将该布尔值写入普通配置。此切片覆盖启动与手动重试，多个窗口间的主动会话广播仍待后续接入。
+
+## 桌面 RuoYi 身份与官方 OAuth 隔离（首个切片）
+
+- 仅 `Root.isDesktop === true` 采用 RuoYi 登录面板；该面板不挂载官方 `useOAuth`，不读取旧 OAuth 用户，不发起官方登录/轮询，不消费旧 OAuth success/error 自动关闭页面。Web 入口保留原 OAuth/API Key 流程。
+- 桌面 Root 不恢复官方 OAuth 缓存、不监听其 JWT 失效提示/登录回调、不轮询官方登录；仍通知 Main renderer ready，不影响其他独立第三方/MCP 授权。Host 官方账号服务和订阅实现暂未移除，因此不承诺全应用已无官方后台请求。
+- 当前窗口 Store 的 `ruoyiLoginCompleted` 保存经真实登录或启动 `/getInfo` 校验后的会话投影，初始 false，不持久化、不广播、不构造 OAuth `UserInfo`。持久化 token 由 Host 凭据服务负责，启动恢复遵循上节契约。
+- 桌面启动 Provider 守卫只看本轮 RuoYi 登录成功或通用 Provider 可用性，不再要求 Z.ai/BigModel `providerFamilyDomain` 或官方 OAuth `user`。缺模型但 RuoYi 登录成功后仍可进入本地工作区；模型请求可用性由 Runtime 决定，不能伪造已配置模型。
+- RuoYi 登录成功后刷新应用设置，已有工作区则返回原工作区；没有工作区且允许本地打开时调用现有默认工作区入口。侧栏独立显示 RuoYi 登录标识与退出动作，不据此展示官方套餐或 Rewards 资格。
+- 桌面接收到原官方 App 登录意图时取消该尝试并消费请求，不后台启动官方 OAuth，不将 RuoYi 成功发布为旧 OAuth success；独立第三方/MCP 授权通道不在此取消范围。
+- RuoYi 退出仅调用现有 RuoYi logout、清空本窗口成功投影并打开 RuoYi 登录页；不调用官方 OAuth logout，不清理手工 Provider、本地会话或第三方凭据，不触发官方退出重启流程。
+- 模型不可用错误横幅：Desktop 只显示“配置”操作，不显示官方“升级”按钮；Web 保留原升级入口。
+
+## 桌面官方订阅请求剥离
+
+- 桌面 Settings 的个人权益与企业套餐查询始终禁用，包括磁盘中仍保留官方个人/Team Provider 配置及窗口中残留官方账号投影的情况。Web 的相关查询仅在 Usage 页面需要对应 Provider 时启用。
+- Host 按 `serviceAuthorityMode` 区分平台。`desktop-local` 和 `desktop-attached-remote` 的 Off-peak、dynamic workflow、request verification 配置读取由本地策略响应，均不请求官方 `client/configs`。
+- 桌面 Off-peak 返回关闭及空模型候选，停止官方套餐曝光。动态工作流默认提供 `onDemand`，继续使用既有环境覆盖、用户设置和远端用户选择同步，Host 与 UI 读取同一服务结果。
+- 桌面旧官方 Provider 的 request verification 配置返回空，既有 Agent 校验将其判为配置不可用。通用 API Key/自定义 Provider 继续使用原有模型鉴权路径。
+- 未指定 authority 及 standalone server 继续按既有官方服务契约读取配置。订阅服务其他方法的消费者继续逐项清理。
+
+## 桌面 Off-peak 后台停用
+
+- 两类桌面 Host 在装配时关闭 Off-peak 官方服务，停止自动及显式同步周期、套餐资格、取号额度、取号/续号和核销请求。Agent 不装配 Off-peak 工具及请求鉴权 builder。
+- 本地历史任务和待核销票据继续保留。读取列表/详情仅投影 schedulable=false，保留原状态与票据字段；继续操作返回当前只读投影，创建返回本地校验失败。取消和删除沿用本地操作，核销标记仅在实际核销成功后写入，停用期间保持原值。
+- UI 初始化先读取曝光配置和本地任务；曝光关闭时结束资格刷新并清空旧资格/额度投影。正常定时自动化和动态工作流继续使用各自服务。
+
+## 桌面 Provider Runtime 使用本地 Built-in 配置
+
+- `desktop-local` 和 `desktop-attached-remote` 不创建 EndpointScoped Built-in source 或官方 release synchronizer。Provider Runtime 只读取进程内 bundled Built-in 配置与本地 Personal Provider repository。
+- 桌面不执行启动时官方 release 检查、60 秒后台刷新或 Settings 触发的 Built-in force refresh。Provider Registry、手动 API Key、自定义 endpoint、Personal Provider 写入和本地模型选择继续保留。
+- standalone server 和其他 authority 继续使用按 endpoint 隔离的 Active/LKG 缓存及官方 release 刷新。
+- 桌面本地 bundled 配置是本次进程的 Built-in 基线。官方账号派生 Provider 和订阅配置不再通过 release 刷新恢复。
+
+## 桌面官方 Account Provider 配置源
+
+- 两类桌面 Host 统一使用 EmptyAccountProviderConfigSource，以当前本地配置 revision 生成无官方账号权益的 overlay。启动、手动刷新、Agent 配置下发、退出刷新和 provisioning 刷新均读取该本地结果。
+- 桌面不创建官方 AccountProviderService，不注册官方账号设置失效监听或错误监听。Personal Provider、手动 API Key、自定义 endpoint 通过既有 Config/Registry 加载。
+- 官方账号 Provider 的模型与权益将按现有 fail-closed overlay 标为不可用。standalone/缺省 authority 继续装配原官方账号 resolver。
+
+## 桌面模型设置的账号隔离
+
+- 桌面打开模型设置或刷新本地 Provider 列表时，不读取旧 OAuth 账号可用性、不刷新官方账号资料或套餐权益。旧套餐连接与解绑回调不执行。Web 保持原有流程。
+- 手动 API Key 和自定义 Provider 继续通过原有设置接口保存与刷新，不修改已存凭据。
+
+## 桌面官方套餐目录与交易停用
+
+- 两类桌面 Host 返回空个人/团队套餐目录、空 Start/领取预览及无优惠配置；领取返回未成功，旧购买、报价、支付与订单调用返回功能不可用，不访问官方服务。
+- 桌面模型设置不发起团队套餐预取。独立 Web/standalone 保留原套餐服务行为。桌面 Main 的版本检查、强制更新和安装链路不属于套餐停用范围。
 
 ## 凭据容器损坏后的确认恢复
 

@@ -57,6 +57,10 @@ export class EmptyAccountProviderConfigSource implements ProviderSource<AccountP
     return createFailClosedAccountProviderConfigSnapshot(await this.configSource.read());
   }
 
+  refresh(_reason?: string): Promise<AccountProviderConfigSnapshot> {
+    return this.read();
+  }
+
   onDidChange(): () => void {
     return () => {};
   }
@@ -84,15 +88,21 @@ export class ProviderRuntime {
     this.configService = this.#configRuntime.configService;
     const accountSource: RefreshableProviderSource<AccountProviderConfigSnapshot> =
       dependencies.accountSource ?? new EmptyAccountProviderConfigSource(this.configService);
-    this.#disposeBuiltinRecovery = this.#configRuntime.onDidCheckZCodeBuiltin(async () => {
-      const [config, account] = await Promise.all([
-        this.configService.read(),
-        accountSource.read(),
-      ]);
-      if (!this.#disposed && config.zcodeBuiltinRevision !== account.basedOnZCodeBuiltinRevision) {
-        await accountSource.refresh?.("builtin-account-recovery");
-      }
-    });
+    this.#disposeBuiltinRecovery =
+      accountSource instanceof EmptyAccountProviderConfigSource
+        ? () => {}
+        : this.#configRuntime.onDidCheckZCodeBuiltin(async () => {
+            const [config, account] = await Promise.all([
+              this.configService.read(),
+              accountSource.read(),
+            ]);
+            if (
+              !this.#disposed &&
+              config.zcodeBuiltinRevision !== account.basedOnZCodeBuiltinRevision
+            ) {
+              await accountSource.refresh?.("builtin-account-recovery");
+            }
+          });
     this.registryService = new ProviderRegistryService({
       configSource: this.configService,
       accountSource,

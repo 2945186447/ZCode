@@ -35,6 +35,7 @@ export interface CreateFeedbackServiceOptions {
   oauthService: IOAuthService;
   apiClient: ApiClient;
   apiBaseUrl?: string;
+  enabled?: boolean;
   createFullLogArchive?: (
     sourceDir: string,
     options?: {
@@ -82,6 +83,7 @@ function buildDeviceSnapshot(): FeedbackDeviceInfo {
 }
 
 export function createFeedbackService(options: CreateFeedbackServiceOptions): IFeedbackService {
+  const enabled = options.enabled !== false;
   const httpClient = new FeedbackHttpClient({
     baseUrl: resolveApiBaseUrl(options.apiBaseUrl),
     apiClient: options.apiClient,
@@ -106,6 +108,7 @@ export function createFeedbackService(options: CreateFeedbackServiceOptions): IF
   }
 
   async function requireRequestAuth(): Promise<FeedbackRequestAuth> {
+    if (!enabled) throw new Error("feedback.unavailable");
     const auth = await loadRequestAuth();
     if (!auth) {
       throw new Error("Missing feedback credential");
@@ -183,6 +186,7 @@ export function createFeedbackService(options: CreateFeedbackServiceOptions): IF
 
   return {
     create: async (input, createOptions) => {
+      if (!enabled) throw new Error("feedback.unavailable");
       const device = input.device ?? buildDeviceSnapshot();
       const operationId = createOptions?.operationId?.trim();
       const controller = new AbortController();
@@ -206,6 +210,7 @@ export function createFeedbackService(options: CreateFeedbackServiceOptions): IF
       activeCreateControllers.get(key)?.abort();
     },
     list: async (query) => {
+      if (!enabled) return { items: [], total: 0 };
       const auth = await loadRequestAuth();
       if (!auth) {
         // 未登录且从未匿名提交：没有可查询的身份，不为看列表申请 access token。
@@ -213,12 +218,18 @@ export function createFeedbackService(options: CreateFeedbackServiceOptions): IF
       }
       return sendWithAuth(auth, (authHeaders) => httpClient.list(query ?? {}, authHeaders));
     },
-    get: async (id) =>
-      sendWithAuth(await requireRequestAuth(), (authHeaders) => httpClient.get(id, authHeaders)),
-    comment: async (id, body) =>
-      sendWithAuth(await requireRequestAuth(), (authHeaders) =>
+    get: async (id) => {
+      if (!enabled) throw new Error("feedback.unavailable");
+      return sendWithAuth(await requireRequestAuth(), (authHeaders) =>
+        httpClient.get(id, authHeaders),
+      );
+    },
+    comment: async (id, body) => {
+      if (!enabled) throw new Error("feedback.unavailable");
+      return sendWithAuth(await requireRequestAuth(), (authHeaders) =>
         httpClient.comment(id, body, authHeaders),
-      ),
+      );
+    },
     uploadAttachment: async (id, kind, file) => {
       const auth = await requireRequestAuth();
       const filename = file.filename ?? basename(file.path);

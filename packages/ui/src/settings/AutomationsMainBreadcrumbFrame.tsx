@@ -53,7 +53,7 @@ export function AutomationsMainBreadcrumbFrame({
                 这里只补帮助和窗控；pr-2 与 gap-0.5 对齐 WorkspaceHeader 的 p-2 与按钮间距，
                 窗控与对话页位置重合。这两页没有终端和侧栏面板，不放对应开关。 */}
             <div className="flex shrink-0 items-center gap-0.5 pr-2 [app-region:no-drag]">
-              <WorkspaceHelpMenuButton isDesktop={isDesktop} />
+              {isDesktop ? null : <WorkspaceHelpMenuButton isDesktop={isDesktop} />}
               {showWindowControls ? <DesktopWindowControls /> : null}
             </div>
           </div>

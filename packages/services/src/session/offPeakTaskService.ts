@@ -36,6 +36,8 @@ const SYNC_FAILURE_BASE_MS = 10_000;
 
 export interface OffPeakTaskServiceDeps {
   repo: OffPeakTaskRepo;
+  /** 桌面剥离官方闲时服务时关闭；历史记录保留，本地读取和取消仍可用。 */
+  officialServiceEnabled?: boolean;
   prepareProjectExecution?: (projectId: string) => Promise<ProjectExecutionSnapshot>;
   client: OffPeakServerClient;
   /** 与 ticket/runtime 共用 resolver 后的脱敏结果，供 renderer 创建门控。 */
@@ -154,6 +156,7 @@ export class OffPeakTaskService implements IOffPeakTaskService {
 
   /** 释放票据不改变任务终态；失败捎带现有 sync 重试，不增加计时器或持久化凭据。 */
   private async releaseExecutionTicket(ticketId: string): Promise<void> {
+    if (this.deps.officialServiceEnabled === false) return;
     this.releasedTicketOutbox.add(ticketId);
     try {
       await this.deps.client.settle(ticketId);
@@ -184,11 +187,14 @@ export class OffPeakTaskService implements IOffPeakTaskService {
   // ---- 管理操作 ----
 
   async getCodingPlanSupport(): Promise<OffPeakCodingPlanSupport> {
+    if (this.deps.officialServiceEnabled === false)
+      return { supported: false, reason: "connection_unavailable" };
     return this.deps.resolveCodingPlanSupport();
   }
 
   /** Host 派发前的窄检查；最终执行仍由目标 Agent ModelFactory 重新校验。 */
   async validateDispatchModelSelection(selection: ModelSelection): Promise<boolean> {
+    if (this.deps.officialServiceEnabled === false) return false;
     const resolved = await this.deps.resolveModelSelection({
       modelId: selection.modelId,
       ...(selection.options?.reasoningLevel
@@ -203,11 +209,19 @@ export class OffPeakTaskService implements IOffPeakTaskService {
   }
 
   async getTakeNumberAvailability() {
+    if (this.deps.officialServiceEnabled === false) return { canTakeNumber: false };
     return this.deps.client.getTakeNumberAvailability();
   }
 
   /** 创建即取号（取号成功才落库）；失败只返回稳定分类，绝不跨 RPC 返回 raw error。 */
   async createTask(params: ZCodeOffPeakTaskCreateParams): Promise<OffPeakTaskCreateResult> {
+    if (this.deps.officialServiceEnabled === false) {
+      return {
+        ok: false,
+        ...classifyOffPeakCreateFailure(undefined, "client_validation"),
+        providerName: "",
+      };
+    }
     let providerName = "";
     try {
       providerName = await this.deps.resolveTelemetryProviderName();
@@ -377,6 +391,7 @@ export class OffPeakTaskService implements IOffPeakTaskService {
    * 重取号回队尾（额度消耗必须由用户显式动作触发）。
    */
   async continueTask(offPeakTaskId: string): Promise<ZCodeOffPeakTask | null> {
+    if (this.deps.officialServiceEnabled === false) return this.get(offPeakTaskId);
     const resumed = await this.deps.repo.setPaused(offPeakTaskId, false, {
       now: this.now(),
     });
@@ -438,6 +453,7 @@ export class OffPeakTaskService implements IOffPeakTaskService {
     offPeakTaskId: string,
     params: OffPeakUpdateTaskParams,
   ): Promise<ZCodeOffPeakTask | null> {
+    if (this.deps.officialServiceEnabled === false) return this.get(offPeakTaskId);
     const existing = await this.deps.repo.get(offPeakTaskId);
     if (!existing) return null;
     if (existing.status !== "queued" && existing.status !== "paused") {
@@ -483,6 +499,9 @@ export class OffPeakTaskService implements IOffPeakTaskService {
   private async projectModelSelectionIssues(
     tasks: readonly ZCodeOffPeakTask[],
   ): Promise<ZCodeOffPeakTask[]> {
+    // 官方服务停用后历史票据不能恢复派发；只修改读取投影，保留原状态和待核销记录。
+    if (this.deps.officialServiceEnabled === false)
+      return tasks.map((task) => ({ ...task, schedulable: false }));
     const repaired: ZCodeOffPeakTask[] = [];
     for (const task of tasks) {
       if (task.modelSelection) {
@@ -566,6 +585,7 @@ export class OffPeakTaskService implements IOffPeakTaskService {
   }
 
   private async runRetakeTicket(offPeakTaskId: string, current: () => boolean): Promise<void> {
+    if (this.deps.officialServiceEnabled === false) return;
     try {
       const ticket = await this.deps.client.takeTicket(offPeakTaskId);
       const task = await this.deps.repo.get(offPeakTaskId);
@@ -608,6 +628,7 @@ export class OffPeakTaskService implements IOffPeakTaskService {
   // ---- offPeakTaskSync：批量轮询 + 晋级写回 + 核销 outbox ----
 
   startSync(): void {
+    if (this.deps.officialServiceEnabled === false) return;
     if (!this.syncStopped) return;
     this.syncStopped = false;
     // 启动即扫一次未核销终态（host 启动扫描）。
@@ -646,6 +667,7 @@ export class OffPeakTaskService implements IOffPeakTaskService {
 
   /** 单次同步周期；显式调用（测试/启动扫描）不受 stopSync 影响，仅自动重排循环受控。 */
   async runSyncCycle(): Promise<void> {
+    if (this.deps.officialServiceEnabled === false) return;
     if (this.syncRunning) return;
     this.syncRunning = true;
     let nextDelay = OFF_PEAK_SYNC_MAX_INTERVAL_MS;
@@ -776,6 +798,7 @@ export class OffPeakTaskService implements IOffPeakTaskService {
   }
 
   private async settleOne(task: ZCodeOffPeakTask): Promise<void> {
+    if (this.deps.officialServiceEnabled === false) return;
     if (!task.serverTicketId) {
       // 无票（mock 先行/取号从未成功）：无可核销对象，直接标记防止 outbox 永久滞留。
       await this.deps.repo.markSettled(task.offPeakTaskId, this.now());

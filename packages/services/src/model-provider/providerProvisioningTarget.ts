@@ -40,6 +40,7 @@ export interface ProviderProvisioningTargetOptions {
   readonly personalConfigFilePath: string;
   readonly stateFilePath: string;
   readonly listProvisioningCredentialKeys?: () => Promise<readonly string[]>;
+  readonly allowOAuthCredentials?: boolean;
 }
 
 interface ProvisioningStateRecord {
@@ -71,12 +72,13 @@ export function createProviderProvisioningTarget(
           } satisfies ProviderProvisioningResult;
         }
 
-        validateCredentialEntries(envelope);
+        validateCredentialEntries(envelope, options.allowOAuthCredentials !== false);
         // schema v1 接受旧 Source 的账号 Key 字段，但新 Host 不再读取或应用它。
         // 旧/手工 Key 留在原 Store，避免升级同步误删其它客户端共享的凭据。
-        const oauthCredentials = envelope.credentials.filter(
-          (entry) => entry.scope === "oauth-session",
-        );
+        const oauthCredentials =
+          options.allowOAuthCredentials === false
+            ? []
+            : envelope.credentials.filter((entry) => entry.scope === "oauth-session");
         await options.providerRuntime.start();
         const before = await captureBeforeState(envelope, options);
         const personalUpdate = parsePersonalConfig(envelope);
@@ -218,14 +220,20 @@ async function captureBeforeState(
     readProvisionablePersonalConfig(options.personalRepository, options.personalConfigFilePath),
     options.settingService.get(),
   ]);
-  const credentialKeys = new Set<string>([
-    ...OAUTH_CREDENTIAL_KEYS,
-    ...((await options.listProvisioningCredentialKeys?.()) ?? []),
-    ...envelope.credentials.map((entry) => entry.key),
-  ]);
-  const credentials = await options.credentialService.loadMany(
-    [...credentialKeys].filter((key) => OAUTH_CREDENTIAL_KEYS.has(key)),
-  );
+  const credentialKeys =
+    options.allowOAuthCredentials === false
+      ? []
+      : [
+          ...OAUTH_CREDENTIAL_KEYS,
+          ...((await options.listProvisioningCredentialKeys?.()) ?? []),
+          ...envelope.credentials.map((entry) => entry.key),
+        ];
+  const credentials =
+    credentialKeys.length === 0
+      ? {}
+      : await options.credentialService.loadMany(
+          [...new Set(credentialKeys)].filter((key) => OAUTH_CREDENTIAL_KEYS.has(key)),
+        );
   return {
     personal,
     settings,
@@ -345,7 +353,10 @@ function sameCredentials(
   return Object.keys(right).every((key) => left[key] === right[key]);
 }
 
-function validateCredentialEntries(envelope: ProviderProvisioningEnvelope): void {
+function validateCredentialEntries(
+  envelope: ProviderProvisioningEnvelope,
+  allowOAuthCredentials: boolean,
+): void {
   const seen = new Set<string>();
   const oauthKeys =
     envelope.schemaVersion === 3
@@ -355,7 +366,7 @@ function validateCredentialEntries(envelope: ProviderProvisioningEnvelope): void
     if (seen.has(entry.key)) throw new Error(`重复 Provisioning Credential key: ${entry.key}`);
     seen.add(entry.key);
     const allowed =
-      (entry.scope === "oauth-session" && oauthKeys.has(entry.key)) ||
+      (allowOAuthCredentials && entry.scope === "oauth-session" && oauthKeys.has(entry.key)) ||
       (entry.scope === "account-provider" && isProviderProvisioningAccountCredentialKey(entry.key));
     if (!allowed) throw new Error(`不允许同步的 Credential key: ${entry.key}`);
   }

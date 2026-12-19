@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import QRCode from "qrcode";
 import type { BotStorageIssue } from "@zcode/services";
-import { Bot, LoaderCircle, Plus } from "lucide-react";
+import { Bot, LoaderCircle } from "lucide-react";
 import type {
   BotConfig,
   BotProvider,
@@ -995,6 +995,7 @@ export function BotsDialog({
       ),
       description: intl.formatMessage({ id: "bots.deleteConfirmDescription" }),
       confirmLabel: intl.formatMessage({ id: "bots.delete" }),
+      showKeyboardHints: false,
     });
     if (!confirmed) return;
 
@@ -1135,7 +1136,6 @@ export function BotsDialog({
                 onClick={handleBeginAddBot}
                 className="mb-3 w-full justify-start gap-2 rounded-xl"
               >
-                <Plus className="size-4" />
                 <span className="min-w-0 truncate">
                   {intl.formatMessage({ id: "bots.addBot" })}
                 </span>
@@ -1260,7 +1260,6 @@ export function BotsDialog({
                 <Bot className="size-8" />
                 <div>{intl.formatMessage({ id: "bots.empty" })}</div>
                 <Button variant="outline" size="lg" onClick={handleBeginAddBot}>
-                  <Plus className="size-4" />
                   {intl.formatMessage({ id: "bots.addBot" })}
                 </Button>
               </div>

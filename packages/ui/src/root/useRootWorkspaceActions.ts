@@ -102,6 +102,7 @@ export function useRootWorkspaceActions({
   updateAppSettings,
   setOAuthError,
   setUser,
+  setRuoyiLoginCompleted,
   onProviderFamilyDomainClearedAfterLogout,
   setLogoutRelaunchPending,
   userId,
@@ -126,6 +127,7 @@ export function useRootWorkspaceActions({
   updateAppSettings: (patch: Partial<AppSettings>) => Promise<void>;
   setOAuthError: (error: string | null) => void;
   setUser: (user: UserInfo | null) => void;
+  setRuoyiLoginCompleted?: (completed: boolean) => void;
   onProviderFamilyDomainClearedAfterLogout?: () => void;
   /** 桌面端退出流程露出登录入口前到 App 重启的阻断态；为 true 时 Root 只渲染启动画面。 */
   setLogoutRelaunchPending: (pending: boolean) => void;
@@ -473,7 +475,7 @@ export function useRootWorkspaceActions({
   const handleLogout = useCallback(async () => {
     let runningAgentSessionCount: number | null = null;
     try {
-      const sessionActivity = await platform.getDesktopSessionActivity?.();
+      const sessionActivity = !isDesktop ? await platform.getDesktopSessionActivity?.() : undefined;
       runningAgentSessionCount =
         typeof sessionActivity?.runningAgentSessionCount === "number"
           ? sessionActivity.runningAgentSessionCount
@@ -483,18 +485,32 @@ export function useRootWorkspaceActions({
     }
 
     const confirmed = await requestConfirmation({
-      title: intl.formatMessage({ id: "logout.confirm.title" }),
-      description:
-        runningAgentSessionCount !== null && runningAgentSessionCount > 0
+      testId: isDesktop ? "ruoyi-logout-confirm" : undefined,
+      title: intl.formatMessage({
+        id: isDesktop ? "ruoyi.logout.confirm.title" : "logout.confirm.title",
+      }),
+      description: isDesktop
+        ? intl.formatMessage({ id: "ruoyi.logout.confirm.description" })
+        : runningAgentSessionCount !== null && runningAgentSessionCount > 0
           ? intl.formatMessage(
               { id: "logout.confirm.descriptionWithRunningSessions" },
               { count: String(runningAgentSessionCount) },
             )
           : intl.formatMessage({ id: "logout.confirm.descriptionDefault" }),
-      confirmLabel: intl.formatMessage({ id: "logout.confirm.ok" }),
+      confirmLabel: intl.formatMessage({
+        id: isDesktop ? "ruoyi.logout.confirm.ok" : "logout.confirm.ok",
+      }),
       cancelLabel: intl.formatMessage({ id: "logout.confirm.cancel" }),
+      showKeyboardHints: isDesktop ? false : undefined,
     });
     if (!confirmed) {
+      return;
+    }
+
+    if (isDesktop) {
+      await services.ruoyiAuthService.logout();
+      setRuoyiLoginCompleted?.(false);
+      onProviderFamilyDomainClearedAfterLogout?.();
       return;
     }
 
@@ -554,10 +570,11 @@ export function useRootWorkspaceActions({
     onProviderFamilyDomainClearedAfterLogout,
     platform,
     services.oauthService,
-    services.modelSelectionService,
+    services.ruoyiAuthService,
     services.settingService,
     setLogoutRelaunchPending,
     setOAuthError,
+    setRuoyiLoginCompleted,
     setUser,
     updateAppSettings,
     userId,

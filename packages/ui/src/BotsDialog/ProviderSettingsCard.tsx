@@ -1,14 +1,5 @@
 /* eslint-disable max-lines -- ProviderSettingsCard 集中维护 Bot 凭据、二维码和绑定状态机展示；后续拆分 provider 子组件后移除。 */
-import {
-  CircleAlert,
-  Clock3,
-  Copy,
-  ExternalLink,
-  KeyRound,
-  LoaderCircle,
-  QrCode,
-  Unlink,
-} from "lucide-react";
+import { CircleAlert, Clock3, LoaderCircle } from "lucide-react";
 import QRCode from "qrcode";
 import { useEffect, useState, type ReactNode } from "react";
 import type { BotConfig, BotServiceStatus } from "@zcode/shared";
@@ -96,11 +87,6 @@ function TelegramBotFatherQrPanel({
               onClick={onSaveSecret}
               disabled={secretSaving || !credentialValue.trim()}
             >
-              {secretSaving ? (
-                <LoaderCircle className="size-4 animate-spin" />
-              ) : (
-                <KeyRound className="size-4" />
-              )}
               {intl.formatMessage({ id: "bots.saveSecret" })}
             </Button>
           </div>
@@ -195,7 +181,6 @@ export function ProviderSettingsCard({
           })}
         </span>
         <Button variant="outline" size="lg" onClick={isWeixin ? onRemoveSecret : onUnbind}>
-          <Unlink className="size-4" />
           {intl.formatMessage({ id: "bots.unbind" })}
         </Button>
       </div>
@@ -212,7 +197,6 @@ export function ProviderSettingsCard({
   } else if (bot.provider === "telegram" && !hasSecret) {
     control = (
       <Button variant="outline" size="lg" onClick={onOpenTelegramBotFather}>
-        <ExternalLink className="size-4" />
         {intl.formatMessage({ id: "bots.openBotFather" })}
       </Button>
     );
@@ -233,7 +217,7 @@ export function ProviderSettingsCard({
         onClick={isWeixin ? onStartWeixinRegistration : onStartFeishuRegistration}
         disabled={loading}
       >
-        {loading ? <LoaderCircle className="size-4 animate-spin" /> : <QrCode className="size-4" />}
+        {loading ? <LoaderCircle className="size-4 animate-spin" /> : null}
         {intl.formatMessage({ id: "bots.scanQrCode" })}
       </Button>
     );
@@ -313,7 +297,6 @@ export function ProviderSettingsCard({
             </div>
           </div>
           <Button variant="ghost" size="sm" onClick={onCreateBindCode}>
-            <QrCode className="size-3" />
             {intl.formatMessage({ id: "bots.setup.refreshBindCode" })}
           </Button>
         </div>
@@ -333,7 +316,6 @@ export function ProviderSettingsCard({
             disabled={bindExpired}
             title={intl.formatMessage({ id: "bots.copyBindCommand" })}
           >
-            <Copy className="size-4" />
             {intl.formatMessage({ id: "bots.copyBindCommand" })}
           </Button>
         </div>

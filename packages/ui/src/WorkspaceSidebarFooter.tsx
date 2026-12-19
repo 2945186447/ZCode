@@ -1,5 +1,5 @@
 import { useSetInterfaceModeWithTelemetry } from "@/lib/appTelemetry.js";
-import { SidebarNativeTooltip, ControlHintTooltip } from "@/ControlHintTooltip.js";
+import { SidebarNativeTooltip } from "@/ControlHintTooltip.js";
 /* oxlint-disable eslint(max-lines) -- footer 聚合账户、主题、模式和快捷键菜单。 */
 import type { Locale, UserInfo } from "@zcode/shared";
 import { memo, useCallback, useEffect, useState, type ReactNode } from "react";
@@ -97,7 +97,6 @@ export const WorkspaceSidebarFooter = memo(function WorkspaceSidebarFooterCompon
   onThemeChange,
   onSettingsButtonClick,
   onUsageClick,
-  onUpgradeClick,
   onLogin,
   onLogout,
   settingsButtonMode = "settings",
@@ -140,10 +139,15 @@ export const WorkspaceSidebarFooter = memo(function WorkspaceSidebarFooterCompon
   const zoomOutShortcutLabel = useShortcutCommandLabel("zoomOut");
   const resetZoomShortcutLabel = useShortcutCommandLabel("resetZoom");
   const isRestoringOAuthSession = useZCodeStore((state) => state.isRestoringOAuthSession);
-  const profileBadge = getSidebarProfileBadge(user, intl.formatMessage);
+  const ruoyiLoginCompleted = useZCodeStore((state) => state.ruoyiLoginCompleted);
+  const ruoyiDisplayName = useZCodeStore((state) => state.ruoyiDisplayName);
+  const profileBadge =
+    isDesktop && ruoyiLoginCompleted
+      ? (ruoyiDisplayName ?? "RuoYi")
+      : getSidebarProfileBadge(user, intl.formatMessage);
   const avatarFallbackText = getAvatarFallbackText(user);
   const avatarKey = user?.avatarUrl ?? user?.id ?? "guest";
-  const showAuthRestoreLoading = !user && isRestoringOAuthSession;
+  const showAuthRestoreLoading = !isDesktop && !user && isRestoringOAuthSession;
   const usageSummaryState = useWorkspaceSidebarFooterUsageSummaryState({
     enabled: true,
     workspaceIdentity,
@@ -158,6 +162,7 @@ export const WorkspaceSidebarFooter = memo(function WorkspaceSidebarFooterCompon
       toast(intl.formatMessage({ id: "sidebar.profile.userIdCopyFailed" }));
     }
   };
+  const logoutLabel = isDesktop ? "退出登录" : intl.formatMessage({ id: "app.logout" });
   const profileContent = (
     <>
       <Avatar key={avatarKey} size="default">
@@ -430,10 +435,20 @@ export const WorkspaceSidebarFooter = memo(function WorkspaceSidebarFooterCompon
             <WorkspaceSidebarFooterUsageSummaryContent
               state={usageSummaryState}
               onUsageClick={usageButtonClick}
-              onUpgradeClick={onUpgradeClick}
+              onUpgradeClick={undefined}
+              showUpgrade={false}
             />
-            {user ? (
-              <DropdownMenuItem onSelect={() => openRewards?.()} data-testid="rewards-menu-item">
+            {onSettingsButtonClick ? (
+              <DropdownMenuItem
+                onSelect={onSettingsButtonClick}
+                data-testid={TID_TASK_SETTINGS_BUTTON}
+              >
+                <Settings className="size-4" />
+                {settingsButtonLabel}
+              </DropdownMenuItem>
+            ) : null}
+            {openRewards && !isDesktop && user ? (
+              <DropdownMenuItem onSelect={() => void openRewards()} data-testid="rewards-menu-item">
                 <Gift className="size-4" />
                 {intl.formatMessage({ id: "rewards.menuTitle" })}
                 <Badge
@@ -457,7 +472,7 @@ export const WorkspaceSidebarFooter = memo(function WorkspaceSidebarFooterCompon
             {onLogout ? (
               <DropdownMenuItem onSelect={onLogout} data-testid={TID_LOGOUT_BUTTON}>
                 <LogOut className="size-4" />
-                {intl.formatMessage({ id: "app.logout" })}
+                {logoutLabel}
               </DropdownMenuItem>
             ) : null}
           </DropdownMenuContent>
@@ -472,19 +487,6 @@ export const WorkspaceSidebarFooter = memo(function WorkspaceSidebarFooterCompon
               compact
             />
           ) : null}
-          <ControlHintTooltip title={settingsButtonLabel}>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-lg"
-              data-testid={TID_TASK_SETTINGS_BUTTON}
-              aria-label={settingsButtonLabel}
-              disabled={!onSettingsButtonClick}
-              onClick={onSettingsButtonClick}
-            >
-              <Settings className="size-4" />
-            </Button>
-          </ControlHintTooltip>
         </div>
       </div>
     </footer>

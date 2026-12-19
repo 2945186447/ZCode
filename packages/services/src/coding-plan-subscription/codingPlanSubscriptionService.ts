@@ -1,5 +1,12 @@
 import type { OAuthAccountMaterial } from "#src/oauth/repo/oauthCredentialRepo.js";
-import { applyDynamicWorkflowUserMode, type ApiClient } from "@zcode/shared";
+import {
+  applyDynamicWorkflowUserMode,
+  createDynamicWorkflowClientConfig,
+  normalizeDynamicWorkflowMode,
+  ZCODE_DYNAMIC_WORKFLOW_MODE_ENV,
+  type ApiClient,
+  type ServiceAuthorityMode,
+} from "@zcode/shared";
 import type { ICredentialService } from "../credential/credential.js";
 import type { ICodingPlanSubscriptionService } from "./codingPlanSubscription.js";
 import { BigModelCodingPlanSubscriptionProvider } from "./bigmodelCodingPlanSubscriptionProvider.js";
@@ -8,6 +15,7 @@ import { ZaiCodingPlanSubscriptionProvider } from "./zaiCodingPlanSubscriptionPr
 
 interface CodingPlanSubscriptionServiceDependencies {
   apiClient: ApiClient;
+  serviceAuthorityMode?: ServiceAuthorityMode;
   loadOAuthAccountMaterial: (family: "zai" | "bigmodel") => Promise<OAuthAccountMaterial | null>;
   credentialService: Pick<ICredentialService, "load">;
   resolveOffPeakModelSelectionView?: () => Promise<ModelSelectionView>;
@@ -37,55 +45,121 @@ export function createCodingPlanSubscriptionService(
 ): ICodingPlanSubscriptionService {
   const bigmodelProvider = new BigModelCodingPlanSubscriptionProvider(dependencies);
   const zaiProvider = new ZaiCodingPlanSubscriptionProvider(dependencies);
+  // 桌面身份已迁至 RuoYi；配置入口同时供 Renderer 和 Agent 使用，须在服务 owner 统一断开官方请求。
+  const usesLocalDesktopConfig =
+    dependencies.serviceAuthorityMode === "desktop-local" ||
+    dependencies.serviceAuthorityMode === "desktop-attached-remote";
 
   // 按 family 选择 enterprise 读路径 provider；缺省（含未指定 family 的历史调用）走 bigmodel。
   const resolveEnterprisePricingProvider = (
     family?: "bigmodel" | "zai",
   ): BigModelCodingPlanSubscriptionProvider => (family === "zai" ? zaiProvider : bigmodelProvider);
 
+  const unavailable = async (): Promise<never> => {
+    throw new Error("coding_plan_unavailable");
+  };
+
   return {
-    batchPreview: (request) => bigmodelProvider.batchPreview(request),
-    getStaticProducts: () => bigmodelProvider.getStaticProducts(),
-    getStaticTeamProducts: () => bigmodelProvider.getStaticTeamProducts(),
-    getStartPlanPreview: () => bigmodelProvider.getStartPlanPreview(),
-    getManualClaimPlanPreviews: () => bigmodelProvider.getManualClaimPlanPreviews(),
-    claimManualPlan: (request) => bigmodelProvider.claimManualPlan(request),
-    getOffPeakClientConfig: (options) => bigmodelProvider.getOffPeakClientConfig(options),
-    // 动态工作流灰度：与 client/configs 同源，
-    // 因此和其它平台级配置一样固定走 bigmodel provider，与 family 无关。
-    // 用户选择在这里套到「提供」上，renderer 读到的就是生效值；规则只写在 shared 的
-    // applyDynamicWorkflowUserMode 里，renderer 不自己算。
+    batchPreview: usesLocalDesktopConfig
+      ? unavailable
+      : (request) => bigmodelProvider.batchPreview(request),
+    getStaticProducts: async () =>
+      usesLocalDesktopConfig ? {} : bigmodelProvider.getStaticProducts(),
+    getStaticTeamProducts: async () =>
+      usesLocalDesktopConfig ? {} : bigmodelProvider.getStaticTeamProducts(),
+    getStartPlanPreview: async () =>
+      usesLocalDesktopConfig ? null : bigmodelProvider.getStartPlanPreview(),
+    getManualClaimPlanPreviews: async () =>
+      usesLocalDesktopConfig ? { plans: [] } : bigmodelProvider.getManualClaimPlanPreviews(),
+    claimManualPlan: async (request) =>
+      usesLocalDesktopConfig
+        ? { success: false, code: 403, message: "" }
+        : bigmodelProvider.claimManualPlan(request),
+    getOffPeakClientConfig: async (options) =>
+      usesLocalDesktopConfig
+        ? { enabled: false, modelSelectionView: { revision: 0, providers: [] } }
+        : bigmodelProvider.getOffPeakClientConfig(options),
+    // 桌面使用本地提供策略；其他 Host 继续通过 bigmodel 读取平台配置。
+    // 用户选择在这里应用，Renderer 与 Agent 复用 shared 的同一裁决。
     getDynamicWorkflowClientConfig: async (options) => {
-      const offer = await bigmodelProvider.getDynamicWorkflowClientConfig(options);
+      const localMode = normalizeDynamicWorkflowMode(process.env[ZCODE_DYNAMIC_WORKFLOW_MODE_ENV]);
+      const offer = usesLocalDesktopConfig
+        ? createDynamicWorkflowClientConfig(
+            localMode ?? "onDemand",
+            localMode ? "override" : "default",
+          )
+        : await bigmodelProvider.getDynamicWorkflowClientConfig(options);
       const resolveUserMode = dependencies.resolveDynamicWorkflowUserMode;
       return resolveUserMode ? applyDynamicWorkflowUserMode(offer, await resolveUserMode()) : offer;
     },
     getModelContextBudgetStrategy: () => bigmodelProvider.getModelContextBudgetStrategy(),
-    getBillingDiscount: () => bigmodelProvider.getBillingDiscount(),
-    getRequestVerificationConfig: () => bigmodelProvider.getRequestVerificationConfig(),
-    getForceUpdateConfig: () => bigmodelProvider.getForceUpdateConfig(),
-    productInfo: (request) => bigmodelProvider.productInfo(request),
-    preview: (request) => bigmodelProvider.preview(request),
-    createSign: (request) => bigmodelProvider.createSign(request),
-    updateSign: (request) => bigmodelProvider.updateSign(request),
-    checkPayment: (request) => bigmodelProvider.checkPayment(request),
-    checkPendingOrders: (request) => bigmodelProvider.checkPendingOrders(request),
-    queryStripeCards: (request) => bigmodelProvider.queryStripeCards(request),
-    bindStripeCard: (request) => bigmodelProvider.bindStripeCard(request),
-    unbindStripeCard: (request) => bigmodelProvider.unbindStripeCard(request),
-    payStripe: (request) => bigmodelProvider.payStripe(request),
-    checkPaypalSupport: (request) => bigmodelProvider.checkPaypalSupport(request),
-    createPaypalSetupToken: (request) => bigmodelProvider.createPaypalSetupToken(request),
-    subscribePaypal: (request) => bigmodelProvider.subscribePaypal(request),
-    getEnterprisePricing: (request) =>
-      resolveEnterprisePricingProvider(request?.family).getEnterprisePricing(request),
-    getEnterpriseBalance: () => bigmodelProvider.getEnterpriseBalance(),
-    calculateEnterpriseOrder: (request) => bigmodelProvider.calculateEnterpriseOrder(request),
-    createEnterpriseOrder: (request) => bigmodelProvider.createEnterpriseOrder(request),
-    getEnterprisePendingOrders: () => bigmodelProvider.getEnterprisePendingOrders(),
-    cancelEnterpriseOrder: (request) => bigmodelProvider.cancelEnterpriseOrder(request),
-    continueEnterpriseOrderPayment: (request) =>
-      bigmodelProvider.continueEnterpriseOrderPayment(request),
-    checkEnterpriseOrderStatus: (request) => bigmodelProvider.checkEnterpriseOrderStatus(request),
+    getBillingDiscount: async () =>
+      usesLocalDesktopConfig ? undefined : bigmodelProvider.getBillingDiscount(),
+    getRequestVerificationConfig: async () =>
+      usesLocalDesktopConfig ? null : bigmodelProvider.getRequestVerificationConfig(),
+    getForceUpdateConfig: async () =>
+      usesLocalDesktopConfig ? null : bigmodelProvider.getForceUpdateConfig(),
+    productInfo: usesLocalDesktopConfig
+      ? unavailable
+      : (request) => bigmodelProvider.productInfo(request),
+    preview: usesLocalDesktopConfig ? unavailable : (request) => bigmodelProvider.preview(request),
+    createSign: usesLocalDesktopConfig
+      ? unavailable
+      : (request) => bigmodelProvider.createSign(request),
+    updateSign: usesLocalDesktopConfig
+      ? unavailable
+      : (request) => bigmodelProvider.updateSign(request),
+    checkPayment: usesLocalDesktopConfig
+      ? unavailable
+      : (request) => bigmodelProvider.checkPayment(request),
+    checkPendingOrders: usesLocalDesktopConfig
+      ? unavailable
+      : (request) => bigmodelProvider.checkPendingOrders(request),
+    queryStripeCards: usesLocalDesktopConfig
+      ? unavailable
+      : (request) => bigmodelProvider.queryStripeCards(request),
+    bindStripeCard: usesLocalDesktopConfig
+      ? unavailable
+      : (request) => bigmodelProvider.bindStripeCard(request),
+    unbindStripeCard: usesLocalDesktopConfig
+      ? unavailable
+      : (request) => bigmodelProvider.unbindStripeCard(request),
+    payStripe: usesLocalDesktopConfig
+      ? unavailable
+      : (request) => bigmodelProvider.payStripe(request),
+    checkPaypalSupport: usesLocalDesktopConfig
+      ? unavailable
+      : (request) => bigmodelProvider.checkPaypalSupport(request),
+    createPaypalSetupToken: usesLocalDesktopConfig
+      ? unavailable
+      : (request) => bigmodelProvider.createPaypalSetupToken(request),
+    subscribePaypal: usesLocalDesktopConfig
+      ? unavailable
+      : (request) => bigmodelProvider.subscribePaypal(request),
+    getEnterprisePricing: usesLocalDesktopConfig
+      ? unavailable
+      : (request) =>
+          resolveEnterprisePricingProvider(request?.family).getEnterprisePricing(request),
+    getEnterpriseBalance: usesLocalDesktopConfig
+      ? unavailable
+      : () => bigmodelProvider.getEnterpriseBalance(),
+    calculateEnterpriseOrder: usesLocalDesktopConfig
+      ? unavailable
+      : (request) => bigmodelProvider.calculateEnterpriseOrder(request),
+    createEnterpriseOrder: usesLocalDesktopConfig
+      ? unavailable
+      : (request) => bigmodelProvider.createEnterpriseOrder(request),
+    getEnterprisePendingOrders: usesLocalDesktopConfig
+      ? unavailable
+      : () => bigmodelProvider.getEnterprisePendingOrders(),
+    cancelEnterpriseOrder: usesLocalDesktopConfig
+      ? unavailable
+      : (request) => bigmodelProvider.cancelEnterpriseOrder(request),
+    continueEnterpriseOrderPayment: usesLocalDesktopConfig
+      ? unavailable
+      : (request) => bigmodelProvider.continueEnterpriseOrderPayment(request),
+    checkEnterpriseOrderStatus: usesLocalDesktopConfig
+      ? unavailable
+      : (request) => bigmodelProvider.checkEnterpriseOrderStatus(request),
   };
 }

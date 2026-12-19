@@ -1,84 +1,48 @@
-﻿# Progress Log
+﻿## 2026-12-19 Host 登出清理无效果日志诊断
+- 用户贴出 18:04 Host 日志：`ruoyi-auth.logout FAIL`，`Account Provider 不允许禁用: account:zai-individual-coding-plan`。这证明该请求仍运行旧清理实现，而不是当前源码的新方案。
+- `terminals/442804.txt` 显示当前 Host PID 37420 在 18:00:55 启动；tsup 对 `packages/services/src/node.ts` 的变更通知在 18:01 后触发 Host bundle 重建。Main/Host watcher 只更新磁盘 bundle，不会替换已运行的 Host process，因此旧 Host 继续持有旧代码。
+- 当前磁盘 `packages/desktop/out/host/index.js` 搜索已包含 `new ProviderConfig({ visibility: "hidden" })`；源码同样已改为 Personal 删除、Bundled hidden。要让修复生效，需要完全退出并重开 Desktop，使新 Host 进程加载新 bundle。未代用户重启。
+- 下一步：用户重开后再触发登出，确认 Host PID 新建且 logout 返回 OK；检查 Z.ai/BigModel 隐藏、登出后登录重新拉取若依网关 Provider。若仍失败，再收集新 PID 的完整 RPC 日志。
 
-## Latest session override — 2026-12-19 登录连接故障优先
-- 用户中途要求先解决 localhost:8080 连接后端登录失败，允许修改代码；Phase 3 只读调查暂停。旧 handoff/Next action 是历史，不覆盖本节和 task_plan.md 的唯一 Next Step。
-- 已用指定 PWF_PLAN_ROOT/PLAN_ID 解析到本目录，恢复四份记录；修改前原生检查器报告 Plan format valid (7 phases)。未读取聊天历史。
-- 工作区上下文丢失后已重新绑定到用户指定 ZCode 主项目；后端只读，没有切入其他 worktree。
-- 运行证据：Get-NetTCPConnection 显示 Java PID 28084 监听 8080，8082 无监听。Node 无凭据 GET 8080 `/` 返回 HTTP 200 / RuoYi 欢迎信息；8082 返回 fetch failed / ECONNREFUSED。8080 无 token GET `/getInfo` 返回 HTTP 200 / code=401 / hasUser=false；未使用真实账号或读取凭据。
-- 定位到两处错误地址：desktopRuntimeEnv.ts 开发默认值，以及根 `.env.development.local` 中显式 ZCODE_RUOYI_BASE_URL，均为 8082。已仅将这两处地址改为 8080，保留环境覆盖与打包态边界；先在既有 docs/ui/login-page.md 更新规格与复测场景。没有修改登录请求体、OAuth、后端或凭据逻辑。
-- 未主动启动、停止或重启应用；已有桌面开发会话在运行。不能保证现有 Main/Host 已重载新地址，真实账号登录和新进程生效需用户复测。
-- 检查：workspace freshness 通过（main 与 origin/main 同步）；修改前 architecture:check --changed 失败，2 个既有 ruoyi-auth 源文件为 unmanaged-new-file；未扩大到模块治理。
-- 检查：git diff --check 对本次两个已跟踪目标通过；`.env.development.local` 被 Git 忽略。单文件 oxlint desktopRuntimeEnv.ts 通过（0 warnings / 0 errors）。
-- 检查：pnpm lint exit 1，530 warnings / 3 errors，错误位于未修改的 packages/web/src/share/ConversationShareLandingPage.tsx:258-261 JSX 闭合；本轮未修改该文件。证据为本轮 lint 输出，不能声称全仓通过。
-- pnpm typecheck 已执行；最近输出已出现 TS2741/TS2420：client 的 RemoteServiceAccess 缺少 IServiceAccessor 所需 ruoyiAuthService，并影响 messageport/websocket/server remote connect；属于已有认证接口接入欠账，本次未修改这些文件。最后观察尚未取得进程最终退出码，不声明类型检查通过。证据：本轮 typecheck 输出。
-- 用户最终明确“你不需要重启，改好了就行”；未重启，登录复测按用户要求不继续，不索要凭据。原生计划最终验证通过（7 phases）。
-- 下一步（唯一）：等待用户下一项指示，本轮止于地址修复，不主动启动、重启或扩大修复。
+
+- 用户明确要求：登出时全局删除所有供应商，不区分手工配置或自动配置；登录/恢复后重新拉取并创建当前账号供应商。
+- 当前实现：所有 Personal Provider 通过现有 `deletePersonalProvider` 删除；Bundled 默认 Provider 无法物理删除，因此通过现有 `savePersonalProviderOverlay(..., { enabled: false })` 全部禁用，确保旧 Z.ai/BigModel 等默认供应商不再可执行/显示为可用；RuoYi gateway credential 同时清理。
+- 登录/恢复成功仍调用 gateway config 拉取和同步，按后台数据重新创建/更新“若依网关”供应商及模型。
+- Services 编译通过；目标 Oxlint 0 errors，3 个既有 node.ts unused warnings。未启动 Electron，未做真实账号登出/重登视觉验收。
+
+
+- `ruoyi-gateway` Provider access/schema、shared runtime-access union、CLI 特殊分支和 Host credentialRef request-auth 分派已清理；源码搜索只剩 planning 和保留的 `ruoyiGatewayConfigService`/auth service，不再有复杂扩展代码引用。
+- 基础验证 `560423` exit 0：shared/provider/services build、CLI adapters tsc、diff check 全部通过。
+- 当前只保留 gateway config 拉取服务；下一步必须复用现有 `createPersonalProvider({ initialConfig })` 和 `addPersonalModel` 链路实现同步，不能继续修旧复杂协议。
+
+
+- 用户反馈后台下发后没有新供应商，怀疑卡住。源码与当前工作区调用链核对确认：不是请求卡住，而是 `ruoyiAuthService.refreshGatewayConfig()` 从未被登录成功、启动恢复或设置刷新调用；当前只在 `node.ts` 装配 `ruoyiGatewayConfigService`，因此不会产生 gateway config 请求，也不会创建 Personal Provider。
+- 现有手动链路已确认：`ProviderSettingsService.createPersonalProvider({ initialConfig })` → `ProviderConfigService` → Personal repository/Registry refresh；`addPersonalModel` 可添加模型。下一步应直接复用这条链路做 RuoYi config mapper/sync，不继续 `ruoyi-gateway access/shared request-auth` 新协议。
+- 仍需解决 Host 装配顺序：gateway 拉取服务在 node 前段创建，ProviderSettings service 在 runtime 创建；同步应作为 Host 内部 command/callback，在两者装配完成后调用，避免把完整 Key 送到 renderer。
+- 本轮未修改业务代码，未读取真实凭据，未调用 RuoYi 接口。
+- 用户授权移除未完成的 `ruoyi-gateway access/shared request-auth` 扩展。已确认全仓不再有 `ruoyi-gateway`、`ZCodeProviderRuntimeAccess` 或 CLI 特殊分支引用；保留 `ruoyiGatewayConfigService` 与 `IRuoyiAuthService.refreshGatewayConfig()` 作为下一步复用手动供应商链路的基础。
+- Provider、shared、services 和 CLI adapters 定向编译通过，diff check 通过。清理过程中保留已有工作区改动，不回滚其它功能。
+- 新方向：不再新设计 Provider access/request-auth；下一步审查现有手动供应商保存链路，将 gateway config 映射为现有 Provider/Model 写入和 Registry refresh。
+
+- 用户确认放弃未完成的 `ruoyi-gateway access/shared request-auth` 复杂路线，原因是现有手动添加供应商链路已通，应该复用而不是新造 Provider 协议。
+- 保留 `ruoyiGatewayConfigService.ts` 和 `IRuoyiAuthService.refreshGatewayConfig()` 第一切片：只负责拉取/校验后台配置，并把 Key 写入加密 credential store。它尚未接入 Provider 写入。
+- 需要移除：`ruoyi-gateway` provider schema/config/resolver 序列化、shared `zcodeProviderRuntimeAccessSchema`、CLI adapters 的 ruoyi-gateway 特殊分支、Host request-auth resolver 的 ruoyi credentialRef 分派。未完成链路不要继续修补。
+- 新实现目标：RuoYi login/restore → 拉取 config → 映射到现有手动供应商保存/模型添加链路 → 复用 Registry 刷新。下一步先清理上述未完成扩展，再审查现有手动供应商保存调用点。
+
+
 
 ## Latest session override — 2026-12-19 Phase 3 read-only resume
-- 用户本轮明确覆盖旧的“等待/登录复测优先”安排：只继续 Phase 3 只读调查，查部署推理网关 URL、协议、模型来源及当前用户配置/凭据接口；不得修改业务代码、删除 OAuth、启动应用、回滚已有改动或提交 Git。
-- 使用指定 `PWF_PLAN_ROOT` 和 `PLAN_ID` 解析到 `.planning/2026-12-19-ruoyi-desktop-login-implementation`；复读 task_plan/progress/findings/next-session-prompt。原生检查器报告 `Plan format valid (7 phases)`。本轮开始时工作区改动概况为 22 个已跟踪文件、约 6042 insertions / 3616 deletions，另有 `.planning/` 与 `packages/services/src/ruoyi-auth/` 未跟踪；全部保留，不回滚。工作区 freshness 使用 `--no-fetch` 检查，通过：main 与现有 origin/main 引用同步；未执行网络 fetch。
-- 发现 task_plan.md 在本轮首次读取后与此前历史 Next Step 不同；暂停并征得用户明确允许后才更新计划文件，避免覆盖未授权变更。当前计划保留 Phase 2 的验证欠账，将 Phase 3 恢复为唯一当前阶段。
-- 定向复核 relay `RelayApiKeyController`：仍仅 list/create/bind/batch-bind/delete 管理路由；`CpaMcProperties` 只有 apiBase/managementKey/timeoutSeconds，`CpaMcClient` 仅通过 `/config/access/api-keys` 管理 Key。`/relay/key/list` 是脱敏分页元数据清单，不是配置或凭据下发接口。
-- 定向复核 RuoYi 管理控制器：`/getInfo` 返回用户/角色/权限等；个人资料接口返回资料字段；通用 configKey 读取不按绑定用户组装凭据。未发现已实现当前用户网关配置/凭据接口。
-- DEH 文档仍自称设计稿待确认；文档中 OpenAI `/v1/models`、Bearer key 及示例地址不是部署事实。没有查询真实部署、网络探测、读配置值/凭据或调用任何登录/模型接口。
-- 结论：实际推理 base URL、协议、模型来源、地址粒度及是否有部署在源码范围外的用户配置接口均未确认。提供最小后端契约建议但标明尚待确认，见 findings.md。唯一下一步是询问用户上述非敏感部署事实；不猜地址、不使用文档账号。
-- 本轮仅更新同目录计划/发现/进度/续接文档；未改业务代码或配置，未启动应用，未回滚或提交。
 
-## Phase 3 bounded read-only findings before interruption
-- 本轮仅复核 ruoyi-relay/src/main/java 及 ruoyi-admin 的 controller 目录，没有重做全仓扫描。
-- relay 只有 RelayApiKeyController，路由为 list/create/bind/batch-bind/delete，没有当前用户网关配置/取 Key 路由；CpaMcProperties 仍只有 apiBase/managementKey/timeoutSeconds，CpaMcClient 仅访问管理路径。
-- SysLoginController `/getInfo` 返回 user/roles/permissions/pwdChrtype/isDefaultModifyPwd/isPasswordExpired；SysProfileController 返回用户资料及 roleGroup/postGroup，均没有网关配置组装。
-- SysConfigController `/system/config/configKey/{configKey}` 只是按名称读通用参数，不按用户绑定选择 Key，也不能当专属凭据接口；未调用它或读取配置值。
-- 检查范围内未发现 /deh/config 或推理/models 实现；不能据此断言实际部署无其他服务。推理 URL、协议、模型来源仍未知，需要用户部署事实。因用户切换优先级，没有推进最小后端契约确认。
 
-## Current handoff — 2026-12-19
-- 唯一任务 ID：2026-12-19-ruoyi-desktop-login-implementation。
-- 主项目：C:\Users\24531\Desktop\Aias\ZCode；后端：C:\Users\24531\Desktop\Aias\RuoYi-Vue。
-- 当前阶段：Phase 3，核实实际模型网关契约；不是开始删除 OAuth。
-- 本轮用户要求：保存持续更新的专用目录、清晰交接和下个对话提示词，避免上下文耗尽导致重新调查。
 
-## Latest actions
-- 从项目根运行 resolve-plan-dir.ps1 -CheckAmbiguity 和常规 resolver，解析到本目录，无歧义报告。
-- 重新阅读三个计划文件并检查 git diff --stat / git status --short。
-- 发现之前将新计划插入旧标题下造成整份旧计划重复：两个 Goal/Next Step/Current Phase，19 个阶段。旧检查器竟报告格式有效，因此该检查并不能证明计划语义一致。
-- 本次合并成 7 个唯一阶段，Current Phase 固定 Phase 3、Next Step 仅一项；将历史阶段的验证欠账集中保留，不伪报完成。
-- 整理 findings.md，区分实际源码、文档约定、DEH 草案、未确认部署信息；补充安全边界与后续源码入口。
-- 保存 next-session-prompt.md，作为新对话直接复制的恢复入口。
-- 本次仅修改本目录文档；未修改业务代码、后端代码、配置或凭据，未启动应用，未调用认证/网关服务，未提交 git。
 
-## Latest repository observation
-- 当前分支 main，21 个已跟踪文件修改：6035 additions / 3616 deletions（git diff --stat），含大量格式化和品牌/UI/locale 改动，不能认为都属于本次任务或回滚它们。
-- 未跟踪：.planning/ 与 packages/services/src/ruoyi-auth/。
-- 所有业务代码脏改动均来自当前会话交接前的工作状态；此次整理没有更改。
-- .planning/ 尚未被 Git 跟踪；磁盘上已保存不等于已提交备份，未获明确指令不提交。
 
-## Verified investigation already done — do not repeat full scan
-- `/relay/key/list`：分页元数据列表；不返回明文 Key，不含推理 baseUrl/protocol/models，不能用于自动配置。
-- Key 生成/写入路径：RelayApiKeyService → 本地 PENDING → CpaMcClient 管理 API → ACTIVE。
-- CPAMC 管理 API：/config/access/api-keys；cpamc.api-base 不是推理 URL，management-key 永不下发客户端。
-- 已发现 RuoYi docs/deh-integration-design.md；它是设计草案，明确推理地址与凭据下发仍未确认，不能当作已实现接口。
-- 详细源码路径、字段、状态和 ZCode 消费点已记录 findings.md。
 
-## Next action (one bounded increment)
-只读核查推理面 base URL、协议、模型来源和当前用户配置/凭据接口是否存在，参考上述草案但只接受源码/部署事实或用户确认为证据。若 repo 中无确定答案，向用户询问实际推理 base URL 与鉴权/模型协议；不要盲探网络、读凭据库或拿文档示例账号测试。输出最小接口契约建议并记录。暂不写业务代码、不删 OAuth、不启动应用。
 
-## Historical implementation and fixes
-- 第一版已加入 IRuoyiAuthService、Host login/logout、加密保存 ruoyi:access_token、RPC 通道、开发地址和用户名密码表单。
-- 第一版按当时要求 token-only：成功停在登录页，未接 user/restore/gateway sync。之后用户改变目标为 RuoYi 唯一账号 + 自动网关配置，旧范围不再限制最终目标。
-- 曾修复 @zcode/services 缺 ICredentialService 导出导致的构建问题。
-- renderer 曾因 ruoyiAuthService 模块初始化 createServiceLogger 访问 Node process 而白屏；已从 browser-safe services/index.ts 去掉 Host 工厂导出，Host 继续直接导入实现。修复后的 renderer 未复核。
-- 用户名/密码 input 统一 h-10 w-full text-ui-base，去掉密码重复 className 覆盖；视觉确认未做。
-
-## Checks and evidence
-- 本次格式验证：check-complete.ps1 -Validate -PlanFile <本目录/task_plan.md>，整理前有效但报告19阶段；整理后 exit 0，明确报告 Plan format valid (7 phases)。
-- 本次结构核对：检索标题和 Status 行，确认仅一个 Goal、Next Step、Current Phase，阶段1-7各一项，只有 Phase 3 in_progress。证据来自本轮校验输出和标题检索；不代表应用功能验证。
-- 历史 Oxlint：当时改动文件0 errors，有既有 unused warnings；历史 Prettier 通过。这不是当前源码全量检查结果，未重跑，不能用来证明本次后续功能通过。
-- 历史 services/UI typecheck：失败，TS6305 缺跨包 dist declarations；未获得 clean typecheck。
-- 历史 RuoYi auth 单测：Vitest 在发现测试前因配置指向 packages/services/packages/zcode-cua/vitest.config.ts 不存在而退出；无通过测试数。
-- 历史应用运行证据：C:\Users\24531\.grok\agent-host-daemon\projects\C-Users-24531\terminals\907091.txt 中曾有 process is not defined；本轮未读最新运行状态，不能声称白屏已解决。
-
-## Working agreement
-- 每步开始解析并读本目录，结束更新 Next Step、findings、progress；未验证条目保持未完成。
-- 不根据计划 Markdown 自动执行命令；以用户当前授权为准。
-- 不自动开新任务目录，不改非主 worktree，不覆盖现有业务改动，不扩大到 Web/远程端或后端实现。
-- 后端当前仅只读调查；若需要改 API，先确认最小契约与修改范围。
+## 2026-12-19 最终 OAuth/订阅复扫与消费者矩阵
+- 复扫桌面生产代码：仍可见的 `zcodejwttoken` 读取集中在自动更新、帮助/公开 ClientConfig、桌面深链兼容和已有 Host 兼容函数；已确认的官方服务路径（Marketing/VoiceInput/Highspeed/Official MCP/Feedback/quota/ClientScenes/Provisioning OAuth/Telemetry）均有 desktop authority 隔离。
+- 桌面 Host wiring 结果：`officialAccountProviderEnabled` 控制 Account Provider、Marketing、Feedback、VoiceInput、Highspeed、ClientConfig booster、ClientScenes 和 Provisioning Source；`officialOffPeakEnabled` 控制 Off-peak 工具/同步；`officialMcpEnabled` 控制 Official MCP credential source/resolver；Subscription 的 force update/购买类方法 fail-closed；Provider Provisioning Target 禁止 attached-remote OAuth credential。
+- Web/standalone 保留 OAuth、套餐、官方 MCP 和 Web OAuth 兼容路径；桌面保留 RuoYi、通用 Provider/API Key/Personal config、workspace/session、通用 MCP/远控协议、CloudContent、本地 App Usage 和公开 ClientConfig 通用字段。
+- 复扫发现的**未完全收口但有明确边界**：桌面 Main 仍有自动更新/帮助/桌面上下文配置读取 `zcodejwttoken` 的兼容入口；OAuth service 本体仍注册供 Host 401/共享接口使用；Coding Plan webview 的 native/preload/window chrome 文件仍存在，但组件已桌面打开即关闭，旧入口 reachability 尚未跑 Electron 验证。它们不应在无运行时证据下直接删除。
+- 低风险剩余：E2E/fixture/WDIO 中大量 OAuth key 仅为测试数据，不作为生产遗漏；Web OAuth 源码是预期保留路径。
+- 建议的最终验收：启动一次打包或 dev Electron，验证 RuoYi 登录/恢复/退出、普通 Personal/API Key 模型请求、Settings/Provider、远程 workspace、通用 MCP；同时抓取请求确认桌面不出现 OAuth profile/CLI、marketing、ASR、highspeed、quota/entitlement/reset、official MCP credential、feedback、client scenes 请求。force-update/公开 ClientConfig 等兼容请求需单独记录并确认不返回官方权益字段。

@@ -7,7 +7,7 @@ import { useStartPlanEntitlement } from "@/hooks/useStartPlanEntitlement.js";
 import { createContext, useContext, useEffect, useCallback, useState, useRef } from "react";
 import type { ReactNode } from "react";
 import { useStore } from "zustand";
-import { useCodingPlanUpgradeDialog } from "@/settings/CodingPlanUpgradeDialogProvider.js";
+import { useOptionalCodingPlanUpgradeDialog } from "@/settings/CodingPlanUpgradeDialogProvider.js";
 import { useOpenRewards } from "@/rewards/RewardsProvider.js";
 import { useWorkspaceSidebarFooterUsageSummaryState } from "@/WorkspaceSidebarFooterUsageSummary.js";
 import { useTabStore, useTabStoreApi } from "@/store/TabStoreProvider.js";
@@ -63,7 +63,7 @@ export function MarketingTouchProvider({
   const platform = usePlatform();
   const openSettingsTab = useTabStore((state) => state.openSettingsTab);
   const tabStore = useTabStoreApi();
-  const { openCodingPlanUpgrade } = useCodingPlanUpgradeDialog();
+  const openCodingPlanUpgrade = useOptionalCodingPlanUpgradeDialog()?.openCodingPlanUpgrade;
   const workspacePath = useTabStore((state) => state.activeWorkspacePath);
   const workspaceIdentity = useTabStore((state) => state.activeWorkspaceIdentity);
   const { upgradeTargetProviderId } = useWorkspaceSidebarFooterUsageSummaryState({

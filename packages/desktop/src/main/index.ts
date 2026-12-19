@@ -1052,8 +1052,10 @@ function awaitFirstHostSpawnDecision(): Promise<void> {
   return firstHostSpawnDecisionPromise;
 }
 const appTelemetryCore = createTelemetryCore({
-  loadUserId: createTelemetryUserIdLoader(appTelemetryCredentialService),
-  loadAuthorization: createTelemetryAuthorizationLoader(appTelemetryCredentialService),
+  loadUserId: createTelemetryUserIdLoader(appTelemetryCredentialService, { enabled: false }),
+  loadAuthorization: createTelemetryAuthorizationLoader(appTelemetryCredentialService, {
+    enabled: false,
+  }),
   loadMarketingParams: createTelemetryMarketingParamsLoader(appTelemetryCredentialService),
   resolveZCodeEndpointOrigin: resolveCurrentZCodeEndpointOrigin,
   // 遥测的语言取 Main 的实时界面语言，不用 renderer 的 Intl 系统语言；未确定前不覆盖。
@@ -1134,9 +1136,12 @@ const remoteSessionManager = createRemoteWorkspaceSessionManager({
 });
 
 // 复用既有只读账号入口；HTTP 由 main 的 Node fetch 执行，不触发 host OAuth 登出。
-const loadRemoteControlUserId = createTelemetryUserIdLoader(webRemoteControlCredentialService);
+const loadRemoteControlUserId = createTelemetryUserIdLoader(webRemoteControlCredentialService, {
+  enabled: false,
+});
 const loadRemoteControlAuthorization = createTelemetryAuthorizationLoader(
   webRemoteControlCredentialService,
+  { enabled: false },
 );
 const webRemoteControlSharedHostAttachments = createWebRemoteControlSharedHostAttachments({
   windowHostProcessMap,

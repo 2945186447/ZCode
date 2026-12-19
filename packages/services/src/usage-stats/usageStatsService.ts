@@ -15,6 +15,7 @@ import type {
   UsageEntitlementSnapshot,
   UsageStatsRequest,
   UsageStatsSnapshot,
+  ServiceAuthorityMode,
 } from "@zcode/shared";
 import { isCodingPlanModelProviderId } from "@zcode/shared";
 import type { OAuthAccountMaterial } from "#src/oauth/repo/oauthCredentialRepo.js";
@@ -46,6 +47,7 @@ interface UsageStatsServiceDependencies {
    * 缺省时 entitlement 快照不含 MCP 额度。
    */
   officialMcpCredentialSource?: OfficialMcpCredentialSource;
+  serviceAuthorityMode?: ServiceAuthorityMode;
 }
 
 const CODING_PLAN_REGULAR_TPS_CACHE_MS = 5 * 60_000;
@@ -57,6 +59,9 @@ function isCodingPlanProviderId(providerId: string | undefined): boolean {
 export function createUsageStatsService(
   dependencies: UsageStatsServiceDependencies,
 ): IUsageStatsService {
+  const officialUsageEnabled =
+    dependencies.serviceAuthorityMode !== "desktop-local" &&
+    dependencies.serviceAuthorityMode !== "desktop-attached-remote";
   const quotaProvider = new BigModelUsageQuotaProvider({
     apiClient: dependencies.apiClient,
     loadOAuthAccountMaterial: dependencies.loadOAuthAccountMaterial,
@@ -81,7 +86,10 @@ export function createUsageStatsService(
   }
 
   return {
-    getCodingPlanCredits: (request) => quotaProvider.getCodingPlanCredits(request),
+    getCodingPlanCredits: (request) => {
+      if (!officialUsageEnabled) throw new Error("coding_plan_usage_unavailable");
+      return quotaProvider.getCodingPlanCredits(request);
+    },
     async getAppUsageSnapshot(request: AppUsageRequest): Promise<AppUsageSnapshot> {
       // App Usage 现读取 agent 数据库真实统计（model_usage/turn_usage/tool_usage），
       // 经 ZCode Protocol usage/stats 取回。不再读本地 session JSON 估算。
@@ -93,6 +101,7 @@ export function createUsageStatsService(
     async getCodingPlanUsageSnapshot(
       request: CodingPlanUsageRequest,
     ): Promise<CodingPlanUsageSnapshot> {
+      if (!officialUsageEnabled) throw new Error("coding_plan_usage_unavailable");
       if (!isCodingPlanProviderId(request.preferredProviderId)) {
         // Coding Plan 页面只允许预置的 Z.AI/BigModel Coding Plan 账号。
         // 普通 provider id 不能进入 monitor 链路，避免误读 API Key 或环境变量。
@@ -103,6 +112,7 @@ export function createUsageStatsService(
     async getCodingPlanRegularTps(
       request: CodingPlanRegularTpsRequest,
     ): Promise<number | undefined> {
+      if (!officialUsageEnabled) throw new Error("coding_plan_usage_unavailable");
       if (!isCodingPlanProviderId(request.preferredProviderId)) {
         throw new Error("no_bigmodel_api_key");
       }
@@ -130,6 +140,7 @@ export function createUsageStatsService(
     async getCodingPlanResetStatus(
       request: CodingPlanResetScopeRequest,
     ): Promise<CodingPlanResetStatusSnapshot> {
+      if (!officialUsageEnabled) throw new Error("coding_plan_usage_unavailable");
       if (!isCodingPlanProviderId(request.preferredProviderId)) {
         throw new Error("no_bigmodel_api_key");
       }
@@ -138,6 +149,7 @@ export function createUsageStatsService(
     async requestCodingPlanResetOpportunity(
       request: CodingPlanResetOpportunityRequest,
     ): Promise<CodingPlanResetOpportunityResult> {
+      if (!officialUsageEnabled) throw new Error("coding_plan_usage_unavailable");
       if (!isCodingPlanProviderId(request.preferredProviderId)) {
         throw new Error("no_bigmodel_api_key");
       }
@@ -146,25 +158,28 @@ export function createUsageStatsService(
     async useCodingPlanReset(
       request: CodingPlanResetUseRequest,
     ): Promise<CodingPlanResetUseResult> {
+      if (!officialUsageEnabled) throw new Error("coding_plan_usage_unavailable");
       if (!isCodingPlanProviderId(request.preferredProviderId)) {
         throw new Error("no_bigmodel_api_key");
       }
       return quotaProvider.useCodingPlanReset(request);
     },
     async markCodingPlanResetHistoryRead(request: CodingPlanResetScopeRequest): Promise<void> {
+      if (!officialUsageEnabled) throw new Error("coding_plan_usage_unavailable");
       if (!isCodingPlanProviderId(request.preferredProviderId)) {
         throw new Error("no_bigmodel_api_key");
       }
       await quotaProvider.markCodingPlanResetHistoryRead(request);
     },
     async getSnapshot(request: UsageStatsRequest): Promise<UsageStatsSnapshot> {
-      // App Usage 已迁移到 getAppUsageSnapshot（agent 数据库）。getSnapshot 仅服务 Coding Plan monitor 链路。
+      if (!officialUsageEnabled) throw new Error("coding_plan_usage_unavailable");
       // 任何 monitor 失败都不能回退本地数据，保持数据源隔离。
       return quotaProvider.getUsageStatsSnapshot(request);
     },
     async getEntitlementSnapshot(
       request: UsageEntitlementRequest = {},
     ): Promise<UsageEntitlementSnapshot> {
+      if (!officialUsageEnabled) throw new Error("coding_plan_usage_unavailable");
       return quotaProvider.getSnapshotForRequest(request);
     },
   };

@@ -7,6 +7,35 @@ MR 凭据修复回归：`auth-config/credentials/manual-review/pending/system-cr
 `desktop-e2e-20261029094653472-p31715-1d752244e7d33e0f`（1/1），OAuth 回归通过
 `desktop-e2e-20261029094746951-p32839-f9a1b825dbb061ef`（7/7）。
 
+## AUTH-RUOYI-DESKTOP：桌面身份隔离（pending）
+
+- 候选入口：`packages/desktop/test/e2e/auth-config/login/manual-review/pending/ruoyi-desktop-identity.test.ts`。
+- 接受语义：桌面 RuoYi 表单不挂载官方 OAuth hook；旧 OAuth error/success 不关闭或污染表单；真实登录失败留在表单，成功后通过 Root 的现有工作区入口返回本地工作区；窗口内独立成功标记不改 OAuth user；退出只调用 RuoYi。Web 与独立第三方/MCP 授权不属于本候选变更范围。
+- 证据边界：候选用例在 renderer 的既有 service context 注入合成 login/logout 返回，只验证真实 UI/Root/store 编排，不验证 Host HTTP、token 保存、真实账号、模型调用、重启恢复或后端 Key 接口。
+- 当前未运行，不能标为 covered；未启动应用，需用户后续授权隔离 Electron 验收。历史 OAuth E2E 是原产品行为证据，不能当作新桌面身份策略的通过结果。
+
+## AUTH-RUOYI-ACCOUNT-SOURCE（pending）
+
+- 两类桌面使用空账号源，read/refresh 返回与当前 Built-in revision 对齐的 fail-closed overlay。合成官方 OAuth/entitlement resolver 调用数为零。
+- 启动完整 Provider Runtime 并执行 Settings refresh，验证 Personal Provider/手动 Key/自定义 endpoint 可加载，官方账号 Provider 无权益；修改本地配置后再次 read/refresh 应匹配新 revision。
+- 保留 standalone 官方 source 路径。实际检查与未执行场景记录在 planning/progress。
+
+## AUTH-RUOYI-PROVIDER：桌面 Built-in release 隔离（pending）
+
+- 在 desktop-local 和 desktop-attached-remote Host 中，合成 fetchRelease 计数器和已存在的 bundled/personal 配置，启动 Provider Runtime、刷新 Registry、触发 Provider Settings refresh。官方 release/config transport 次数必须为零。
+- bundled Built-in provider、Personal Provider、自定义 endpoint、手动模型和本地 model selection 必须可读写。force refresh 只能返回 skipped，不能访问官方 endpoint。
+- standalone/未指定 authority 的 Host 保留既有 release refresh 行为。
+- 本节只记录验收边界，实际检查和运行结果见 planning/progress。未执行的应用场景保持 pending。
+
+## AUTH-RUOYI-SUBSCRIPTION：桌面订阅请求隔离（pending）
+
+- 保留历史官方个人/Team Provider 配置，分别在无官方 user 和存在旧官方 user 投影时打开 Settings、Usage、切换其他设置页。官方个人 entitlement、企业 static/pricing 查询次数均为零，本地 App Usage 可继续读取。
+- 通过 desktop-local 与 desktop-attached-remote Host 读取三项配置，API transport 设置为请求即失败。Off-peak 关闭且候选为空，request verification 配置为空，dynamic workflow 默认 onDemand；合法环境覆盖和用户选择继续生效。
+- standalone/未指定 authority 保留既有远端配置读取。桌面旧官方账号模型要求验证时返回配置不可用，通用 API Key/自定义 Provider 不进入官方账号验证流程。
+- Off-peak 服务使用包含 queued/paused/running/终态待核销记录的合成 repo，官方 client 与资格 resolver 设置为调用即失败。桌面停用模式下执行 startSync/runSyncCycle/list/get/support/availability/create/continue/cancel，要求官方调用为零，读取不可派发、保留历史票据及未核销标记。默认服务模式仍允许同步。
+- UI 初始化与后续 Registry/设置刷新在曝光关闭时不调用 getCodingPlanSupport/getTakeNumberAvailability，清理旧资格投影；普通自动化与 workflow 页保留既有入口。
+- 本节记录本轮可重复验收要求，实际检查和运行结果见 planning/progress。未执行的运行场景保持 pending。
+
 ## AUTH-07 补充：关联凭据日志隔离
 
 分区登录接入前，复用 `oauth-completion-race.test.ts` 的取消中完成兑换场景：

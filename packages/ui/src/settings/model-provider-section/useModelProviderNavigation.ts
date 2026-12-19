@@ -87,7 +87,8 @@ export function useModelProviderNavigation({
   selectedNodeKey,
   setSelectedNodeKey,
   intl,
-}: UseModelProviderNavigationOptions) {
+  hideOfficialPlans = false,
+}: UseModelProviderNavigationOptions & { hideOfficialPlans?: boolean }) {
   const customProviders = useMemo(() => {
     const allCustomProviders = modelProviders.filter(
       (provider) => provider.config.group === "standard-personal",
@@ -98,61 +99,63 @@ export function useModelProviderNavigation({
 
   const codingPlanItems = useMemo(
     () =>
-      CODING_PLAN_PROVIDER_SPECS.filter((spec) =>
-        shouldShowCodingPlanForProviderFamilyDomain(
-          spec.oauthProviderId,
-          // Bug 原因：国内无关联账号家族为空，Start 走“全部显示”分支，出现两个 Start 入口。
-          isStartPlanModelProviderId(spec.id) ? startPlanFamilyDomain : providerFamilyDomain,
-          availableFamilies,
-        ),
-      ).map((spec) => {
-        const provider = modelProviders.find((item) => item.providerId === spec.id) ?? null;
-        const accountEntitled = entitledAccountProviderIds.has(spec.id);
-        const entitlementProvider = pickCodingPlanEntitlementProvider(provider);
-        const entitlement = codingPlanEntitlements[spec.id];
-        const state = resolveCodingPlanEntitlementState({
-          providerId: spec.id,
-          accountEntitled,
-          accountAvailability: provider?.accountState?.availability,
-          accountUnavailableReason: provider?.accountState?.unavailableReason,
-          entitlement,
-          modelProvidersLoading,
-        });
+      hideOfficialPlans
+        ? []
+        : CODING_PLAN_PROVIDER_SPECS.filter((spec) =>
+            shouldShowCodingPlanForProviderFamilyDomain(
+              spec.oauthProviderId,
+              // Bug 原因：国内无关联账号家族为空，Start 走“全部显示”分支，出现两个 Start 入口。
+              isStartPlanModelProviderId(spec.id) ? startPlanFamilyDomain : providerFamilyDomain,
+              availableFamilies,
+            ),
+          ).map((spec) => {
+            const provider = modelProviders.find((item) => item.providerId === spec.id) ?? null;
+            const accountEntitled = entitledAccountProviderIds.has(spec.id);
+            const entitlementProvider = pickCodingPlanEntitlementProvider(provider);
+            const entitlement = codingPlanEntitlements[spec.id];
+            const state = resolveCodingPlanEntitlementState({
+              providerId: spec.id,
+              accountEntitled,
+              accountAvailability: provider?.accountState?.availability,
+              accountUnavailableReason: provider?.accountState?.unavailableReason,
+              entitlement,
+              modelProvidersLoading,
+            });
 
-        return {
-          key: createCodingPlanProviderNodeKey(spec.id),
-          type: "codingPlan" as const,
-          presetId: spec.id,
-          oauthProviderId: spec.oauthProviderId,
-          label: isStartPlanModelProviderId(spec.id)
-            ? "Start Plan"
-            : `${spec.providerName} - ${intl.formatMessage({
-                id: "settings.modelProvider.connectionMode.codingPlan",
-              })}`,
-          providerName: spec.providerName,
-          provider: entitlementProvider,
-          accountEntitled,
-          status: state.status,
-          statusLabelId: state.statusLabelId,
-          ...(isStartPlanModelProviderId(spec.id) &&
-          entitlement?.snapshot?.unavailableReason === "not_authenticated"
-            ? {
-                accountLoginRequired: true,
-                statusLabelId: "settings.modelProvider.startPlan.status.loginExpired",
-              }
-            : {}),
-          planLevel: state.planLevel,
-          currentProductId: state.currentProductId,
-          subscriptionBillingCycle: state.subscriptionBillingCycle,
-          subscriptionRenewTime: state.subscriptionRenewTime,
-          subscriptionExpireTime: state.subscriptionExpireTime,
-          subscriptionDetails: state.subscriptionDetails,
-          quotaLimits: state.quotaLimits,
-          mcpQuotaLimit: state.mcpQuotaLimit ?? null,
-          purchaseUrl: spec.purchaseUrl,
-          statusActive: entitlementProvider?.executable === true,
-        };
-      }),
+            return {
+              key: createCodingPlanProviderNodeKey(spec.id),
+              type: "codingPlan" as const,
+              presetId: spec.id,
+              oauthProviderId: spec.oauthProviderId,
+              label: isStartPlanModelProviderId(spec.id)
+                ? "Start Plan"
+                : `${spec.providerName} - ${intl.formatMessage({
+                    id: "settings.modelProvider.connectionMode.codingPlan",
+                  })}`,
+              providerName: spec.providerName,
+              provider: entitlementProvider,
+              accountEntitled,
+              status: state.status,
+              statusLabelId: state.statusLabelId,
+              ...(isStartPlanModelProviderId(spec.id) &&
+              entitlement?.snapshot?.unavailableReason === "not_authenticated"
+                ? {
+                    accountLoginRequired: true,
+                    statusLabelId: "settings.modelProvider.startPlan.status.loginExpired",
+                  }
+                : {}),
+              planLevel: state.planLevel,
+              currentProductId: state.currentProductId,
+              subscriptionBillingCycle: state.subscriptionBillingCycle,
+              subscriptionRenewTime: state.subscriptionRenewTime,
+              subscriptionExpireTime: state.subscriptionExpireTime,
+              subscriptionDetails: state.subscriptionDetails,
+              quotaLimits: state.quotaLimits,
+              mcpQuotaLimit: state.mcpQuotaLimit ?? null,
+              purchaseUrl: spec.purchaseUrl,
+              statusActive: entitlementProvider?.executable === true,
+            };
+          }),
     [
       entitledAccountProviderIds,
       codingPlanEntitlements,
@@ -162,6 +165,7 @@ export function useModelProviderNavigation({
       providerFamilyDomain,
       startPlanFamilyDomain,
       availableFamilies,
+      hideOfficialPlans,
     ],
   );
   const connectionModeCodingPlanItems = useMemo(
@@ -192,40 +196,44 @@ export function useModelProviderNavigation({
   );
 
   const navigationGroups = useMemo<ModelProviderNavGroup[]>(() => {
+    const presetItems = [
+      ...presetProviders.map(({ id, displayName, provider }) => {
+        const statusProvider = resolvePresetFamilyStatusProvider({
+          presetId: id,
+          provider,
+          connectionModeItems: connectionModeCodingPlanItems,
+          connectionSelections,
+          modelProviders,
+        });
+        return {
+          key: createPresetProviderNodeKey(id),
+          type: "preset" as const,
+          presetId: id,
+          label: displayName,
+          logo: modelProviders.find(
+            (candidate) =>
+              candidate.providerId ===
+              resolveModelProviderFamilySpecByProviderId(id)?.individualCodingPlanProviderId,
+          )?.config.logo,
+          provider,
+          displayName,
+          statusProvider,
+          statusActive: statusProvider?.executable === true,
+        };
+      }),
+      ...codingPlanItems.filter((item) => isStartPlanModelProviderId(item.presetId)),
+    ];
     const groups: ModelProviderNavGroup[] = [
+      ...(!hideOfficialPlans || presetItems.length > 0
+        ? [
+            {
+              id: "preset",
+              title: intl.formatMessage({ id: "settings.modelProvider.presetTitle" }),
+              items: presetItems,
+            },
+          ]
+        : []),
       {
-        id: "preset",
-        title: intl.formatMessage({ id: "settings.modelProvider.presetTitle" }),
-        items: [
-          ...presetProviders.map(({ id, displayName, provider }) => {
-            const statusProvider = resolvePresetFamilyStatusProvider({
-              presetId: id,
-              provider,
-              connectionModeItems: connectionModeCodingPlanItems,
-              connectionSelections,
-              modelProviders,
-            });
-            return {
-              key: createPresetProviderNodeKey(id),
-              type: "preset" as const,
-              presetId: id,
-              label: displayName,
-              logo: modelProviders.find(
-                (candidate) =>
-                  candidate.providerId ===
-                  resolveModelProviderFamilySpecByProviderId(id)?.individualCodingPlanProviderId,
-              )?.config.logo,
-              provider,
-              displayName,
-              statusProvider,
-              statusActive: statusProvider?.executable === true,
-            };
-          }),
-          ...codingPlanItems.filter((item) => isStartPlanModelProviderId(item.presetId)),
-        ],
-      },
-      {
-        id: "custom",
         title: intl.formatMessage({ id: "settings.modelProvider.customTitle" }),
         items: customProviders.map((provider) => ({
           key: createCustomProviderNodeKey(provider.providerId),
