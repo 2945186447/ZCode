@@ -255,7 +255,6 @@ export function ShareBrandMark() {
           <path d="M42 5L18.7 38H3L26.3 5H42Z" />
           <path d="M21 38L24.4 33.5H40V38H21Z" />
         </svg>
-        </svg>
       </span>
       <svg
         data-share-brand-wordmark="true"
