@@ -1,4 +1,10 @@
-﻿## 2026-12-19 Host 登出清理无效果日志诊断
+﻿## 推送门禁修复
+- 分享页多余的 SVG 闭合标签已在 `7bc0ac12` 修复；全仓 Lint 复查为 0 错误。
+- 使用仓库架构登记流程纳管 `ruoyi-auth`，区分浏览器契约与 Host 装配入口；OAuth 观察器策略合并到已有的请求分类模块，保持原有行为。
+- 登记后 `pnpm architecture:check --changed` 通过，0 项违规。全仓类型检查仍有此前的 `IServiceAccessor.credentialService` 和桌面构建声明等问题；本条不将其标记为通过。
+- 下一步：通过正常 pre-push 推送并核对远端 `main`。
+
+## 2026-12-19 Host 登出清理无效果日志诊断
 - 用户贴出 18:04 Host 日志：`ruoyi-auth.logout FAIL`，`Account Provider 不允许禁用: account:zai-individual-coding-plan`。这证明该请求仍运行旧清理实现，而不是当前源码的新方案。
 - `terminals/442804.txt` 显示当前 Host PID 37420 在 18:00:55 启动；tsup 对 `packages/services/src/node.ts` 的变更通知在 18:01 后触发 Host bundle 重建。Main/Host watcher 只更新磁盘 bundle，不会替换已运行的 Host process，因此旧 Host 继续持有旧代码。
 - 当前磁盘 `packages/desktop/out/host/index.js` 搜索已包含 `new ProviderConfig({ visibility: "hidden" })`；源码同样已改为 Personal 删除、Bundled hidden。要让修复生效，需要完全退出并重开 Desktop，使新 Host 进程加载新 bundle。未代用户重启。

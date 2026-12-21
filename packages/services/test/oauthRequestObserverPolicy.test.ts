@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { shouldEnableOAuthRequestObservers } from "../src/oauth/oauthRequestObserverPolicy.js";
+import { shouldEnableOAuthRequestObservers } from "../src/oauth/oauthUnauthorizedRequest.js";
 
 describe("OAuth request observer policy", () => {
   it("disables legacy OAuth observers for the local desktop Host", () => {

@@ -21,7 +21,7 @@ import type { IGitCheckpointService } from "./git/gitCheckpoint.js";
 import type { ISystemService } from "./system/system.js";
 import type { ITerminalService } from "./terminal/terminal.js";
 import type { ISettingService } from "./setting/setting.js";
-import type { IRuoyiAuthService } from "./ruoyi-auth/ruoyiAuth.js";
+import type { IRuoyiAuthService } from "./ruoyi-auth/contract.js";
 import type { IBroadcastService } from "./broadcast/broadcast.js";
 import type { IZCodeTaskService } from "./session/zcodeTaskService.js";
 import type { IZCodeAgentService } from "./zcode-agent/zcodeAgent.js";

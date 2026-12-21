@@ -80,12 +80,12 @@ export { ISettingService } from "./setting/setting.js";
 // Credential service — ICredentialService is both a type (interface) and value (descriptor)
 export { ICredentialService } from "./credential/credential.js";
 
-export { IRuoyiAuthService } from "./ruoyi-auth/ruoyiAuth.js";
+export { IRuoyiAuthService } from "./ruoyi-auth/contract.js";
 export type {
   RuoyiLoginInput,
   RuoyiLoginResult,
   RuoyiSessionResult,
-} from "./ruoyi-auth/ruoyiAuth.js";
+} from "./ruoyi-auth/contract.js";
 
 export { ISourceServerWorkspaceService } from "./source-server-workspace/sourceServerWorkspace.js";
 export {

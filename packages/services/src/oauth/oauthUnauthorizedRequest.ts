@@ -3,6 +3,7 @@ import {
   ZAI_PROVIDER_ID,
   buildBigModelApiUrl,
   buildRuntimeZaiBusinessUrl,
+  type ServiceAuthorityMode,
 } from "@zcode/shared";
 import type { ICredentialService } from "#src/credential/credential.js";
 import { resolveBigModelUserinfoUrl } from "#src/oauth/providers/bigmodelProviderConfig.js";
@@ -12,6 +13,14 @@ import {
   isSameOAuthAccountMaterial,
   type OAuthAccountMaterial,
 } from "#src/oauth/repo/oauthCredentialRepo.js";
+
+export function shouldEnableOAuthRequestObservers(
+  serviceAuthorityMode: ServiceAuthorityMode | undefined,
+): boolean {
+  return (
+    serviceAuthorityMode !== "desktop-local" && serviceAuthorityMode !== "desktop-attached-remote"
+  );
+}
 
 function tryResolveHttpUrl(resolve: () => string | URL): URL | null {
   try {

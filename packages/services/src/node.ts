@@ -426,9 +426,8 @@ import { ITerminalService } from "./terminal/terminal.js";
 import { ISettingService } from "./setting/setting.js";
 import { IOnboardingRecordService } from "./onboarding/onboardingRecord.js";
 import { ICredentialService } from "./credential/credential.js";
-import { IRuoyiAuthService } from "./ruoyi-auth/ruoyiAuth.js";
-import { createRuoyiAuthService } from "./ruoyi-auth/ruoyiAuthService.js";
-import { createRuoyiGatewayConfigService } from "./ruoyi-auth/ruoyiGatewayConfigService.js";
+import { IRuoyiAuthService } from "./ruoyi-auth/contract.js";
+import { createRuoyiAuthService, createRuoyiGatewayConfigService } from "./ruoyi-auth/node.js";
 import { IBroadcastService } from "./broadcast/broadcast.js";
 import { IZCodeTaskService } from "./session/zcodeTaskService.js";
 import { IZCodeAgentService } from "./zcode-agent/zcodeAgent.js";
@@ -510,8 +509,8 @@ export type { BotProjectConnection } from "#src/bot-project-runtime/contract.js"
 import type { SessionMessageSendRequested } from "#src/session/sessionMailbox.js";
 import { createFileWatcherService } from "./fileWatcher/fileWatcherService.js";
 import { createOAuthService } from "./oauth/oauthService.js";
-import { shouldEnableOAuthRequestObservers } from "./oauth/oauthRequestObserverPolicy.js";
 import {
+  shouldEnableOAuthRequestObservers,
   isOAuthBusinessRequest,
   resolveOAuthBusinessCredentialValidationRequest,
   isCurrentOAuthCredentialRequest,
