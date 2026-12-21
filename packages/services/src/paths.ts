@@ -86,9 +86,16 @@ export function getDataBaseDir(): string {
   return defaultDataBaseDir;
 }
 
-/** {dataBaseDir}/.zcode */
-export function getZCodeDataRootDir(): string {
-  return join(getDataBaseDir(), ".zcode");
+export const YZ_DATA_DIR_ENV = "ZCODE_PRODUCT_DATA_DIR";
+
+function resolveProductDataDir(env: Record<string, string | undefined> = process.env): string {
+  const configured = env[YZ_DATA_DIR_ENV]?.trim();
+  return configured || ".zcode";
+}
+
+/** {dataBaseDir}/<product data directory> */
+export function getZCodeDataRootDir(env: Record<string, string | undefined> = process.env): string {
+  return join(getDataBaseDir(), resolveProductDataDir(env));
 }
 
 /** 非项目对话共享的真实工作目录；默认 ~/.zcode/workspace/default。 */
@@ -124,7 +131,9 @@ export function resolveAgentUserInstructionsHomeDir(env: NodeJS.ProcessEnv = pro
 
 /** `{home}/.zcode/AGENTS.md`：用户自定义指令（个性化）的唯一事实源文件。 */
 export function getAgentUserInstructionsFilePath(env: NodeJS.ProcessEnv = process.env): string {
-  return join(resolveAgentUserInstructionsHomeDir(env), ".zcode", "AGENTS.md");
+  return env.ZCODE_PRODUCT_DATA_DIR === ".yzcode"
+    ? join(env.ZCODE_DATA_BASE_DIR?.trim() || getDataBaseDir(), ".yzcode", "AGENTS.md")
+    : join(resolveAgentUserInstructionsHomeDir(env), ".zcode", "AGENTS.md");
 }
 
 function readEnvValue(env: Record<string, string | undefined>, key: string): string | undefined {
@@ -302,9 +311,10 @@ export function getLegacyDeletedTaskSessionSnapshotPath(
  * 避免同机不同工作区配置漂移。
  */
 export function getProviderWorkspaceConfigDir(): string {
-  return ZCODE_AGENT_RUNTIME.nativeConfigDir
-    ? join(getDataBaseDir(), ZCODE_AGENT_RUNTIME.nativeConfigDir)
-    : join(getDataBaseDir(), ".zcode", "cli");
+  // nativeConfigDir 已包含 .zcode 前缀；产品根只拼接一次。
+  return process.env.ZCODE_PRODUCT_DATA_DIR === ".yzcode"
+    ? join(getZCodeDataRootDir(), "cli")
+    : join(getDataBaseDir(), ZCODE_AGENT_RUNTIME.nativeConfigDir || ".zcode/cli");
 }
 
 const MIGRATION_RECEIPT = ".data-directory-migration.jsonl";
@@ -367,7 +377,7 @@ async function canonicalPath(path: string): Promise<string> {
 }
 
 function appConfigPath(base: string): Promise<string> {
-  return canonicalPath(resolve(base, ".zcode", "v2"));
+  return canonicalPath(resolve(base, resolveProductDataDir(), "v2"));
 }
 
 async function readDataDirectorySelection(bootstrap: string) {

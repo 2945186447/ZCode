@@ -11,17 +11,19 @@ export const ZCODE_DATA_DIR_NAME = ".zcode";
 export function resolveStorageRoots(params: {
   homeDir: string;
   dataBaseDir: string;
+  productDataDir?: string;
 }): StorageRootSpec[] {
+  const productDataDir = params.productDataDir || ZCODE_DATA_DIR_NAME;
   const home = resolve(params.homeDir);
   const dataBase = resolve(params.dataBaseDir);
   const hasCustomDataBaseDir = dataBase !== home;
   const roots: StorageRootSpec[] = [
-    { id: "home", path: join(home, ZCODE_DATA_DIR_NAME), hasCustomDataBaseDir },
+    { id: "home", path: join(home, productDataDir), hasCustomDataBaseDir },
   ];
   if (hasCustomDataBaseDir) {
     roots.push({
       id: "dataBaseDir",
-      path: join(dataBase, ZCODE_DATA_DIR_NAME),
+      path: join(dataBase, productDataDir),
       hasCustomDataBaseDir,
     });
   }
@@ -31,9 +33,14 @@ export function resolveStorageRoots(params: {
 export function createStorageRootsResolver(params: {
   getHomeDir: () => string;
   getDataBaseDir: () => string;
+  productDataDir?: string;
 }): RootsResolverPort {
   return {
     resolveRoots: async () =>
-      resolveStorageRoots({ homeDir: params.getHomeDir(), dataBaseDir: params.getDataBaseDir() }),
+      resolveStorageRoots({
+        homeDir: params.getHomeDir(),
+        dataBaseDir: params.getDataBaseDir(),
+        productDataDir: params.productDataDir,
+      }),
   };
 }

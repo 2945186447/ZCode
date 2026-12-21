@@ -266,7 +266,9 @@ async function findDefaultUserInstructionFile(
     return undefined;
   }
 
-  const filePath = join(resolveUserHomeDir(env), ".zcode", "AGENTS.md");
+  const filePath = env.ZCODE_PRODUCT_DATA_DIR === ".yzcode"
+    ? join(env.ZCODE_DATA_BASE_DIR?.trim() || resolveUserHomeDir(env), ".yzcode", "AGENTS.md")
+    : join(resolveUserHomeDir(env), ".zcode", "AGENTS.md");
   if (await isInstructionFileCandidate(filePath)) {
     return { filePath, fileName: "AGENTS.md" };
   }

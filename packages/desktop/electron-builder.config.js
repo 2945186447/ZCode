@@ -648,15 +648,15 @@ async function writeInstallerProcessHelperDefine(context, archName) {
 /** @type {import("electron-builder").Configuration} */
 export default {
   appId: desktopProductIdentity.appId,
-  // Linux deb 打包（fpm）会校验 package metadata 中的 homepage、author.email、maintainer。
-  // CI 环境下若这些字段缺失会在产物阶段直接失败。这里统一在构建配置补齐，避免依赖外部注入。
+  // Build identity is set by the local YZ packaging script; preserve the upstream default for ordinary builds.
   extraMetadata: {
     version: buildMetadata.appVersion,
     zcodeProductFlavor: desktopProductIdentity.flavor,
-    homepage: "https://zcode.z.ai",
+    yzProduct: desktopProductIdentity.appId === "com.yzcode.desktop",
+    homepage: process.env.YZ_HOMEPAGE || "http://localhost",
     author: {
-      name: "ZCode",
-      email: "dev@zcode.z.ai",
+      name: "YZCode",
+      email: "dev@yzcode.local",
     },
   },
   // macOS 签名阶段会对 Electron Framework 下每个语言包逐个 codesign。
@@ -905,31 +905,42 @@ export default {
       from: builtinProviderConfig.sourcePath,
       to: "config/provider/zcode-builtin.json",
     },
+    ...(targetPlatform.os === "win32"
+      ? [
+          {
+            from: "build/yz-icon.ico",
+            to: "icon.ico",
+          },
+          {
+            from: "build/yz-icon.ico",
+            to: "icon_installer.ico",
+          },
+        ]
+      : []),
     {
-      // 应用图标：打包后放入 resources 目录，主进程通过 process.resourcesPath 加载
-      from: "build/icon.png",
+      // App icon source is the YZ logo exported from the login-screen vector mark.
+      from: "build/yz-512.png",
       to: "icon.png",
     },
     ...(targetPlatform.os === "linux"
       ? [
           {
             // AppImage 用户级 hicolor 图标安装使用真实 512x512 资源，避免目录标称尺寸和 PNG IHDR 不一致。
-            from: "build/icons/512x512.png",
+            from: "build/yz-512.png",
             to: "icon_512x512.png",
           },
         ]
       : []),
     {
       // Windows 独立图标：开发态和打包态都统一走同一套任务栏/窗口图标资源。
-      from: "build/icon_windows.png",
+      from: "build/yz-256.png",
       to: "icon_windows.png",
     },
     ...(targetPlatform.os === "win32"
       ? [
           {
-            // Windows 托盘图标：Tray 在打包态只能稳定读取 resources 下的独立资源。
-            // 这里不复用窗口 PNG，避免通知区域在高 DPI 下退化成模糊缩放图。
-            from: "build/icon.ico",
+            // Windows tray shortcut uses the same YZ ICO as the app identity.
+            from: "build/yz-icon.ico",
             to: "tray_icon.ico",
           },
         ]
@@ -989,17 +1000,24 @@ export default {
   // 打包阶段统一复用安装时准备好的原生文件，避免 electron-builder 再触发一轮不受控的本地编译。
   npmRebuild: false,
   // OAuth deep link 协议注册（macOS 打包后需要 Info.plist 中声明 CFBundleURLTypes）
-  protocols: [
-    {
-      // 协议处理器的展示名之前使用小写 scheme，打包产物里的协议描述无法体现产品名。
-      // 展示名跟随安装包身份；scheme 仍保持 zcode，因此两个应用中最后注册者会成为默认 handler。
-      name: desktopProductIdentity.productName,
-      schemes: ["zcode"],
-    },
-  ],
+  protocols:
+    desktopProductIdentity.appId === "com.yzcode.desktop"
+      ? []
+      : [
+          {
+            // 协议处理器的展示名之前使用小写 scheme，打包产物里的协议描述无法体现产品名。
+            // 展示名跟随安装包身份；scheme 仍保持 zcode，因此两个应用中最后注册者会成为默认 handler。
+            name: desktopProductIdentity.productName,
+            schemes: ["zcode"],
+          },
+        ],
   // 「用 ZCode 打开」：向系统登记输入框支持的附件类型（备选程序，不抢默认），
   // 文件交给主进程后放进当前会话输入框，见 docs/desktop/open-file-with-zcode.md。
-  fileAssociations: buildAttachmentFileAssociations(desktopProductIdentity.productName),
+  // NSIS 的 APP_ASSOCIATE 会写扩展名默认值。YZ 在自定义安装钩子中只注册备选程序。
+  fileAssociations:
+    desktopProductIdentity.appId === "com.yzcode.desktop" && targetPlatform.os === "win32"
+      ? []
+      : buildAttachmentFileAssociations(desktopProductIdentity.productName),
   mac: {
     minimumSystemVersion: "13.0.0",
     target: ["dmg", "zip"],
@@ -1044,6 +1062,7 @@ export default {
     ],
   },
   win: {
+    ...(desktopProductIdentity.appId === "com.yzcode.desktop" ? { icon: "build/yz-icon.ico" } : {}),
     target: ["nsis"],
     artifactName: buildDesktopArtifactName("win"),
     verifyUpdateCodeSignature: true,
@@ -1118,10 +1137,9 @@ export default {
   nsis: {
     oneClick: false,
     allowToChangeInstallationDirectory: true,
-    // Windows 安装流程使用独立安装图标，和应用运行时图标解耦。
-    installerIcon: "build/icon_installer.ico",
-    uninstallerIcon: "build/icon_installer.ico",
-    installerHeaderIcon: "build/icon_installer.ico",
+    installerIcon: "build/yz-icon.ico",
+    uninstallerIcon: "build/yz-icon.ico",
+    installerHeaderIcon: "build/yz-icon.ico",
   },
   detectUpdateChannel: false,
   publish: {

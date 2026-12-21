@@ -21,7 +21,11 @@ import { createStorageScanWorkerRunner } from "./storageScanWorkerClient.js";
 let service: IStorageService | null = null;
 let latestJobId: string | null = null;
 let subscriber: WebContents | null = null;
-const rootsResolver = createStorageRootsResolver({ getHomeDir: homedir, getDataBaseDir });
+const rootsResolver = createStorageRootsResolver({
+  getHomeDir: homedir,
+  getDataBaseDir,
+  productDataDir: process.env.ZCODE_PRODUCT_DATA_DIR === ".yzcode" ? ".yzcode" : ".zcode",
+});
 
 function getService(): IStorageService {
   if (service) return service;

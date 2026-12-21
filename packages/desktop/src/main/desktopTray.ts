@@ -9,6 +9,8 @@ import {
   type Locale,
 } from "@zcode/shared";
 
+import { isYzProduct } from "./desktopRuntimeEnv.js";
+
 let desktopTray: Tray | null = null;
 let rebuildDesktopTrayContextMenu: (() => void) | null = null;
 
@@ -22,7 +24,7 @@ export function resolveDesktopTrayIconPath(platform: NodeJS.Platform = process.p
   }
   return app.isPackaged
     ? join(process.resourcesPath, "tray_icon.ico")
-    : join(import.meta.dirname, "../../build/icon.ico");
+    : join(import.meta.dirname, "../../build", isYzProduct ? "yz-icon.ico" : "icon.ico");
 }
 
 export function createDesktopTray(options: {
@@ -51,8 +53,10 @@ export function createDesktopTray(options: {
     return null;
   }
 
-  const getLabel = (id: (typeof desktopMenuMessageIds)[keyof typeof desktopMenuMessageIds]) =>
-    getDesktopMenuMessage(options.getLocale(), id);
+  const getLabel = (id: (typeof desktopMenuMessageIds)[keyof typeof desktopMenuMessageIds]) => {
+    const label = getDesktopMenuMessage(options.getLocale(), id);
+    return isYzProduct ? label.replaceAll("ZCode", "YZCode") : label;
+  };
   const showTrayWindow = () => {
     void Promise.resolve(options.showCurrentWindow()).catch((error) => {
       options.logger.warn("[desktop-tray] failed to show current window", error);
@@ -84,7 +88,7 @@ export function createDesktopTray(options: {
         },
         { type: "separator" },
         // 更新入口跟随产品身份：Preview（含生产后端的 Preview）禁用更新器，托盘也不能露出入口。
-        ...(ZCODE_PRODUCT_FLAVOR === "production"
+        ...(!isYzProduct && ZCODE_PRODUCT_FLAVOR === "production"
           ? [
               {
                 label: getLabel(desktopMenuMessageIds.helpCheckForUpdates),

@@ -21,6 +21,15 @@ const buildTimeConfigDefines = createBuildTimeConfigDefines(
 
 const buildMetadata = getBuildMetadata();
 
+export function resolveYzRuoyiBaseUrl(value: string | undefined): string {
+  const url = new URL(value?.trim() || "http://localhost:8080");
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) {
+    throw new Error("YZ_RUOYI_BASE_URL must be an HTTP(S) URL without credentials");
+  }
+  return url.toString().replace(/\/+$/, "");
+}
+const yzRuoyiBaseUrl = resolveYzRuoyiBaseUrl(process.env.YZ_RUOYI_BASE_URL);
+
 function resolveZCodeEnv(value: string | undefined): "test" | "production" {
   return value?.trim().toLowerCase() === "production" ? "production" : "test";
 }
@@ -69,7 +78,10 @@ function loadEnvFiles(): Record<string, string> {
 const env = loadEnvFiles();
 const { environment: zcodeEnv } = await loadBuiltinProviderConfig();
 // 安装包身份与后端环境分轴：ZCODE_PREVIEW_IDENTITY=1 让生产后端的构建仍以 ZCode Preview 身份打包运行。
-const zcodeProductFlavor = resolveDesktopProductFlavor({ ...process.env, ZCODE_ENV: zcodeEnv });
+const zcodeProductFlavor = resolveDesktopProductFlavor({
+  ...process.env,
+  ZCODE_ENV: zcodeEnv,
+});
 console.log(`[tsup] ZCODE_ENV=${zcodeEnv} ZCODE_PRODUCT_FLAVOR=${zcodeProductFlavor}`);
 
 function parseCsvEnv(value: string | undefined): string[] {
@@ -198,6 +210,8 @@ export function resolvePreinstalledToolsTestBuild(
 function createSharedDefines() {
   return {
     __ZCODE_PREINSTALL_TEST_BUILD__: JSON.stringify(resolvePreinstalledToolsTestBuild(process.env)),
+    __YZ_BRAND_BUILD__: JSON.stringify(process.env.YZ_BRAND_BUILD === "1"),
+    __YZ_RUOYI_BASE_URL__: JSON.stringify(yzRuoyiBaseUrl),
     __ZCODE_VERSION__: JSON.stringify(buildMetadata.appVersion),
     __ZCODE_MIN_COMPATIBLE_VERSION__: JSON.stringify(buildMetadata.minCompatibleVersion),
     __ZCODE_COMMIT__: JSON.stringify(buildMetadata.buildCommitId),
@@ -254,9 +268,21 @@ function createDevReadyMarkerHook(
 
 export default defineConfig([
   {
+    name: "bootstrap",
+    entry: { "main/index": "src/main/yz-main.ts" },
+    outDir: "out",
+    format: "esm",
+    platform: "node",
+    target: "node22",
+    splitting: false,
+    external: ["electron", "./business.js"],
+    define: createMainDefines(),
+    ...desktopTsupBundleSecurityOptions,
+  },
+  {
     name: "main",
     entry: {
-      "main/index": "src/main/index.ts",
+      "main/business": "src/main/index.ts",
       "preinstalled-tools/process": "src/preinstalled-tools/process.ts",
       "main/browserWebmRecorder": "src/main/browserView/electronBrowserWebmRecorder.ts",
       "main/zcodeDataSizeWorker": "src/main/zcodeDataSizeWorker.ts",

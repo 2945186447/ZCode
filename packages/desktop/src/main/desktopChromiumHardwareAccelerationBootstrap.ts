@@ -7,12 +7,18 @@ interface ChromiumHardwareAccelerationApp {
 }
 
 export function resolveChromiumHardwareAccelerationSettingsFile(
-  homePath: string = homedir(),
+  homePath: string = process.env.ZCODE_DESKTOP_HOME_DIR?.trim() ||
+    process.env.HOME?.trim() ||
+    process.env.USERPROFILE?.trim() ||
+    homedir(),
 ): string {
-  return join(homePath, ".zcode", "v2", "setting.json");
+  const productDir = process.env.ZCODE_PRODUCT_DATA_DIR?.trim() || ".zcode";
+  return join(homePath, productDir, "v2", "setting.json");
 }
 
-export function extractBootstrapChromiumHardwareAccelerationEnabled(rawValue: unknown): boolean {
+export function extractBootstrapChromiumHardwareAccelerationEnabled(
+  rawValue: unknown,
+): boolean {
   if (!rawValue || typeof rawValue !== "object" || Array.isArray(rawValue)) {
     return true;
   }

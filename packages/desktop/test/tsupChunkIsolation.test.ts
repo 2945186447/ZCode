@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import tsupConfig, {
+  resolveYzRuoyiBaseUrl,
   resolvePreinstalledToolsTestBuild,
   resolveBuildPackagedAgentTelemetryEnv,
   resolveBuildRemoteCdnReleaseRoots,
@@ -45,6 +46,29 @@ function getDefines(configName: string): Record<string, string> {
 }
 
 describe("desktop tsup chunk isolation", () => {
+  it("bootstrap 独立构建并延后加载业务入口", () => {
+    const configs = Array.isArray(tsupConfig) ? tsupConfig : [tsupConfig];
+    const bootstrap = configs.find((config) => config.name === "bootstrap");
+    expect(bootstrap?.entry).toEqual({ "main/index": "src/main/yz-main.ts" });
+    expect(bootstrap?.external).toContain("./business.js");
+    expect(bootstrap?.splitting).toBe(false);
+    expect(configs.find((config) => config.name === "main")?.entry).toHaveProperty(
+      "main/business",
+      "src/main/index.ts",
+    );
+  });
+  it("RuoYi 编译期地址仅接受 HTTP(S)", () => {
+    expect(resolveYzRuoyiBaseUrl(undefined)).toBe("http://localhost:8080");
+    expect(resolveYzRuoyiBaseUrl(" https://example.com/api/ ")).toBe("https://example.com/api");
+    for (const url of [
+      "file:///tmp/backend",
+      "ftp://example.com",
+      "http://user:pass@example.com",
+      "invalid",
+    ]) {
+      expect(() => resolveYzRuoyiBaseUrl(url)).toThrow();
+    }
+  });
   it("预装清单覆盖只能由显式 E2E 构建开启，运行时变量和 test 后端不构成权限", () => {
     expect(
       resolvePreinstalledToolsTestBuild({

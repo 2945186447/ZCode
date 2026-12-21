@@ -995,7 +995,56 @@
   ${endIf}
 !macroend
 
+!macro YZCodeSupportedType EXT
+  WriteRegStr SHELL_CONTEXT "Software\Classes\Applications\YZCode.exe\SupportedTypes" ".${EXT}" ""
+!macroend
+
+!macro YZCodeRegisterOpenWith
+  ; Applications registration advertises supported types without changing extension defaults.
+  WriteRegStr SHELL_CONTEXT "Software\Classes\Applications\YZCode.exe" "FriendlyAppName" "YZCode"
+  WriteRegStr SHELL_CONTEXT "Software\Classes\Applications\YZCode.exe\DefaultIcon" "" '"$INSTDIR\YZCode.exe",0'
+  WriteRegStr SHELL_CONTEXT "Software\Classes\Applications\YZCode.exe\shell\open\command" "" '"$INSTDIR\YZCode.exe" -- "%1"'
+  !insertmacro YZCodeSupportedType "pdf"
+  !insertmacro YZCodeSupportedType "png"
+  !insertmacro YZCodeSupportedType "jpg"
+  !insertmacro YZCodeSupportedType "jpeg"
+  !insertmacro YZCodeSupportedType "gif"
+  !insertmacro YZCodeSupportedType "webp"
+  !insertmacro YZCodeSupportedType "svg"
+  !insertmacro YZCodeSupportedType "mp4"
+  !insertmacro YZCodeSupportedType "m4v"
+  !insertmacro YZCodeSupportedType "mov"
+  !insertmacro YZCodeSupportedType "webm"
+  !insertmacro YZCodeSupportedType "txt"
+  !insertmacro YZCodeSupportedType "md"
+  !insertmacro YZCodeSupportedType "json"
+  !insertmacro YZCodeSupportedType "csv"
+  !insertmacro YZCodeSupportedType "log"
+  !insertmacro YZCodeSupportedType "docx"
+  !insertmacro YZCodeSupportedType "xlsx"
+  !insertmacro YZCodeSupportedType "xls"
+  !insertmacro YZCodeSupportedType "xlsm"
+  !insertmacro YZCodeSupportedType "pptx"
+  !insertmacro YZCodeSupportedType "html"
+  !insertmacro YZCodeSupportedType "xml"
+  !insertmacro YZCodeSupportedType "yaml"
+  !insertmacro YZCodeSupportedType "yml"
+  !insertmacro YZCodeSupportedType "toml"
+  !insertmacro YZCodeSupportedType "ini"
+  !insertmacro YZCodeSupportedType "conf"
+  !insertmacro YZCodeSupportedType "sql"
+!macroend
+
+!macro customUnInstall
+  !if "${PRODUCT_FILENAME}" == "YZCode"
+    DeleteRegKey SHELL_CONTEXT "Software\Classes\Applications\YZCode.exe"
+  !endif
+!macroend
+
 !macro customInstall
+  !if "${PRODUCT_FILENAME}" == "YZCode"
+    !insertmacro YZCodeRegisterOpenWith
+  !endif
   !ifndef BUILD_UNINSTALLER
     !insertmacro ZCodeReportInstallerStage "install-finalization-started"
   !endif

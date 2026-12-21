@@ -71,7 +71,7 @@ function resolveUserHomeDir() {
 }
 
 function bootstrapSettingsFile(): string {
-  return join(resolveUserHomeDir(), ".zcode", "v2", "setting.json");
+  return join(resolveUserHomeDir(), process.env.ZCODE_PRODUCT_DATA_DIR === ".yzcode" ? ".yzcode" : ".zcode", "v2", "setting.json");
 }
 
 export function verifyConfiguredDataDirectoryMigrationOnStartup(

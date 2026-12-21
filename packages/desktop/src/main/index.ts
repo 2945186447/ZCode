@@ -181,6 +181,7 @@ import {
   guardWindowNavigation,
 } from "./desktopWindowChrome.js";
 import { buildWindowsTitleBarOverlayColors } from "./desktopWindowButtonPosition.js";
+import { resolveBootstrapSettingsFile } from "./desktopDataBaseDirBootstrap.js";
 import { resolveWindowsAppUserModelIdForFlavor } from "../../scripts/desktop-product-identity.mjs";
 import type { DesktopWindowSize } from "./desktopWindowSize.js";
 import { maybeWarnArchitectureMismatch } from "./desktopArchitectureGuard.js";
@@ -216,6 +217,7 @@ import {
   resolvePreinstalledEntryShimPath,
   runtimeApplicationName,
   runtimeHomePath,
+  isYzProduct,
   runtimeSessionDataPath,
   runtimeUserDataPath,
   shouldUseElectronDefaultUserDataPath,
@@ -398,7 +400,7 @@ const iconPath =
   process.platform === "win32"
     ? app.isPackaged
       ? join(process.resourcesPath, "icon_windows.png")
-      : join(import.meta.dirname, "../../build/icon_windows.png")
+      : join(import.meta.dirname, "../../build", isYzProduct ? "yz-256.png" : "icon_windows.png")
     : app.isPackaged
       ? join(process.resourcesPath, "icon.png")
       : join(import.meta.dirname, "../../build/icon.png");
@@ -716,7 +718,7 @@ async function runBrowserCommandOnView(params: {
 let currentDesktopZoomLevel = 0;
 let currentDesktopWindowSize: DesktopWindowSize | undefined;
 const preloadPath = join(import.meta.dirname, "../preload/index.cjs");
-const settingsFile = join(homedir(), ".zcode", "v2", "setting.json");
+const settingsFile = resolveBootstrapSettingsFile();
 let activeAppShutdownPolicy = resolveAppShutdownPolicy("normal", process.platform);
 let activeAppShutdownKind: AppShutdownKind | null = null;
 const WINDOWS_AGENT_FORCE_KILL_TIMEOUT_MS = 2_000;
@@ -2521,7 +2523,7 @@ function createWindowInstance(startupBootstrap: StartupWindowBootstrap = {}) {
   return win;
 }
 
-registerDeepLinkProtocol(logger, { iconPath: linuxDesktopIntegrationIconPath });
+if (!isYzProduct) registerDeepLinkProtocol(logger, { iconPath: linuxDesktopIntegrationIconPath });
 
 // 系统「用 ZCode 打开」文件（docs/desktop/open-file-with-zcode.md）：文件放进当前会话输入框作为附件。
 // 从微信等外部应用打开时 ZCode 不在前台，getFocusedWindow() 为空；记下最近一次聚焦的主窗口，
@@ -2668,7 +2670,7 @@ app.whenReady().then(async () => {
   let bootstrapSettings: AppSettings | undefined;
   try {
     bootstrapSettings = await mainSettingService.get();
-    if (bootstrapSettings.dataBaseDir) {
+    if (bootstrapSettings.dataBaseDir && !(isYzProduct && process.env.ZCODE_DATA_BASE_DIR?.trim())) {
       setDataBaseDir(bootstrapSettings.dataBaseDir);
     }
     if (bootstrapSettings.locale) {
@@ -2762,7 +2764,7 @@ app.whenReady().then(async () => {
     // 打包态必须与 NSIS 快捷方式使用同一 AUMID，否则 Shell 把它们当成不同应用。
     // 使用构建期产品身份，不依赖用户机器环境；开发态继续保持独立身份。
     app.setAppUserModelId(
-      resolveWindowsAppUserModelIdForFlavor(ZCODE_PRODUCT_FLAVOR, { isPackaged: app.isPackaged }),
+      isYzProduct ? "com.yzcode.desktop" : resolveWindowsAppUserModelIdForFlavor(ZCODE_PRODUCT_FLAVOR, { isPackaged: app.isPackaged }),
     );
   }
 

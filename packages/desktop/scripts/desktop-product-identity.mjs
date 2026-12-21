@@ -5,6 +5,18 @@
  */
 export const ZCODE_PREVIEW_IDENTITY_ENV = "ZCODE_PREVIEW_IDENTITY";
 
+const YZ_IDENTITY = Object.freeze({
+  flavor: "production",
+  appId: "com.yzcode.desktop",
+  productName: "YZCode",
+  linuxExecutableName: "yzcode",
+  linuxPackageName: "yzcode",
+  cuaHelperInstallVariant: null,
+});
+
+export const YZ_BRAND_BUILD_ENV = "YZ_BRAND_BUILD";
+const isYzProductBuild = (env = process.env) => env[YZ_BRAND_BUILD_ENV] === "1";
+
 const PRODUCTION_IDENTITY = Object.freeze({
   flavor: "production",
   appId: "dev.zcode.app",
@@ -13,7 +25,6 @@ const PRODUCTION_IDENTITY = Object.freeze({
   linuxPackageName: "zcode",
   cuaHelperInstallVariant: null,
 });
-
 const PREVIEW_IDENTITY = Object.freeze({
   flavor: "preview",
   appId: "dev.zcode.app.preview",
@@ -22,7 +33,6 @@ const PREVIEW_IDENTITY = Object.freeze({
   linuxPackageName: "zcode-preview",
   cuaHelperInstallVariant: "preview",
 });
-
 export const desktopProductIdentities = Object.freeze({
   production: PRODUCTION_IDENTITY,
   preview: PREVIEW_IDENTITY,
@@ -57,6 +67,12 @@ export function isPreviewIdentityRequested(env = process.env) {
  * 未知 `ZCODE_ENV` 继续按 test 处理，和共享层 normalizeZCodeEnv 的 fail-safe 默认值一致。
  */
 export function resolveDesktopProductFlavor(env = process.env) {
+  if (isYzProductBuild(env)) {
+    if (normalizeDesktopZCodeEnv(env) !== "production") {
+      throw new Error("YZCode packaging requires ZCODE_ENV=production");
+    }
+    return "production";
+  }
   if (isPreviewIdentityRequested(env)) {
     return "preview";
   }
@@ -64,7 +80,8 @@ export function resolveDesktopProductFlavor(env = process.env) {
 }
 
 export function resolveDesktopProductIdentity(env = process.env) {
-  return desktopProductIdentities[resolveDesktopProductFlavor(env)];
+  const flavor = resolveDesktopProductFlavor(env);
+  return isYzProductBuild(env) ? YZ_IDENTITY : desktopProductIdentities[flavor];
 }
 
 /**
@@ -90,5 +107,7 @@ export function resolveWindowsAppUserModelIdForFlavor(flavor, runtime = { isPack
 }
 
 export function resolveWindowsAppUserModelId(env = process.env, runtime = { isPackaged: true }) {
+  if (runtime.isPackaged !== false && isYzProductBuild(env))
+    return resolveDesktopProductIdentity(env).appId;
   return resolveWindowsAppUserModelIdForFlavor(resolveDesktopProductFlavor(env), runtime);
 }

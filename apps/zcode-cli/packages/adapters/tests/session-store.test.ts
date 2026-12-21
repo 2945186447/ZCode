@@ -330,7 +330,7 @@ describe("virtual project CLI session facts", () => {
             own.id,
           ]),
         );
-        expect(db.prepare("SELECT * FROM session").get()).toEqual(oldSession);
+        expect(db.prepare("SELECT * FROM session").get()).toEqual({ ...oldSession, owner_project_path: null });
         expect(await store.listSessions()).toEqual([]);
         expect((await store.messages({ sessionID }))[0]).toMatchObject({
           info: { modelSelection: { providerId: "legacy-p", modelId: "legacy-m" } },
@@ -351,7 +351,7 @@ describe("virtual project CLI session facts", () => {
       const reopened = await createSqliteSessionStore({ dbPath });
       reopened.close();
       expect(db.prepare("SELECT * FROM schema_migration ORDER BY id").all()).toEqual(before);
-      expect(db.prepare("SELECT * FROM session").get()).toEqual(oldSession);
+      expect(db.prepare("SELECT * FROM session").get()).toEqual({ ...oldSession, owner_project_path: null });
     } finally {
       db.close();
       await rm(root, { recursive: true, force: true });
@@ -926,19 +926,27 @@ describe("SQLite session store", () => {
       "0023_session_soft_delete_outcome",
       "0024_session_database_identity",
       "0025_session_permanent_deletion",
+      "0026_dwf_run_parent_session_index",
+      "0027_session_owner_project_path",
     ];
 
     try {
       const firstStore = await createSqliteSessionStore({ dbPath });
-      expect(firstStore.debugMigrationIds()).toEqual(expectedMigrations);
-      expect(firstStore.debugCounts().schemaMigrations).toBe(expectedMigrations.length);
-      expect(firstStore.debugCounts().localSettings).toBe(0);
-      firstStore.close();
+      try {
+        expect(firstStore.debugMigrationIds()).toEqual(expectedMigrations);
+        expect(firstStore.debugCounts().schemaMigrations).toBe(expectedMigrations.length);
+        expect(firstStore.debugCounts().localSettings).toBe(0);
+      } finally {
+        firstStore.close();
+      }
 
       const db = new DatabaseSync(dbPath, { readOnly: true });
-      const rows = db
-        .prepare("select app_version from schema_migration order by id")
-        .all() as Array<{ app_version: string }>;
+      let rows: Array<{ app_version: string }>;
+      try {
+        rows = db.prepare("select app_version from schema_migration order by id").all() as typeof rows;
+      } finally {
+        db.close();
+      }
       expect(rows.map((row) => row.app_version)).toEqual([
         "0.2.0",
         "0.2.0",
@@ -965,15 +973,18 @@ describe("SQLite session store", () => {
         "0.16.9",
         "0.16.9",
         "0.17.1",
+        "0.17.3",
+        "0.17.3",
       ]);
 
-      db.close();
-
       const secondStore = await createSqliteSessionStore({ dbPath });
-      expect(secondStore.debugMigrationIds()).toEqual(expectedMigrations);
-      expect(secondStore.debugCounts().schemaMigrations).toBe(expectedMigrations.length);
-      expect(secondStore.debugCounts().localSettings).toBe(0);
-      secondStore.close();
+      try {
+        expect(secondStore.debugMigrationIds()).toEqual(expectedMigrations);
+        expect(secondStore.debugCounts().schemaMigrations).toBe(expectedMigrations.length);
+        expect(secondStore.debugCounts().localSettings).toBe(0);
+      } finally {
+        secondStore.close();
+      }
     } finally {
       await rm(tempRoot, { force: true, recursive: true });
     }
@@ -995,14 +1006,12 @@ describe("SQLite session store", () => {
         }
       }
 
-      expect(attempts.flat()).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ ok: true }),
-          expect.objectContaining({ ok: true }),
-        ]),
-      );
-      expect(attempts.flat().filter((result) => !result.ok)).toEqual([]);
-      expect(attempts.flat().every((result) => result.migrationIds?.length === 25)).toBe(true);
+      for (const attempt of attempts) {
+        expect(attempt).toHaveLength(2);
+        for (const result of attempt) {
+          expect(result).toMatchObject({ ok: true, migrationIds: SQLITE_MIGRATIONS.map(({ id }) => id) });
+        }
+      }
     },
     CONCURRENT_STARTUP_TEST_TIMEOUT_MS,
   );
@@ -1204,34 +1213,11 @@ describe("SQLite session store", () => {
 
     try {
       const store = await openStartupSqliteSessionStore({ dbPath });
-      expect(store.debugMigrationIds()).toEqual([
-        "0001_base_session_store",
-        "0002_local_setting",
-        "0003_backfill_permission_local_setting",
-        "0004_session_target",
-        "0005_session_target_accounting",
-        "0006_input_history_attachments",
-        "0007_workflow_script_runtime",
-        "0008_workflow_definition_scope",
-        "0009_session_title_metadata",
-        "0010_usage_observability",
-        "0011_session_target_summary_title",
-        "0012_session_trace_id",
-        "0013_session_target_active_run_accounting",
-        "0014_message_part_sequence",
-        "0015_message_part_sequence_backfill_and_guard",
-        "0016_session_input_ledger",
-        "0017_session_input_start_now_delivery",
-        "0018_session_input_failed_status",
-        "0019_dwf_journal",
-        "0020_provider_model_selection",
-        "0021_official_glm_selection",
-        "0022_backfilled_session_reasoning",
-        "0023_session_soft_delete_outcome",
-        "0024_session_database_identity",
-        "0025_session_permanent_deletion",
-      ]);
-      store.close();
+      try {
+        expect(store.debugMigrationIds()).toEqual(SQLITE_MIGRATIONS.map(({ id }) => id));
+      } finally {
+        store.close();
+      }
     } finally {
       await rm(tempRoot, { force: true, recursive: true });
     }

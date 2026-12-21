@@ -45,11 +45,21 @@ import {
   isElectronAppPackaged,
 } from "./desktopElectronApp.js";
 
+declare const __YZ_BRAND_BUILD__: boolean | undefined;
+declare const __YZ_RUOYI_BASE_URL__: string | undefined;
 declare const __ZCODE_PACKAGED_AGENT_TELEMETRY_ENV__:
   | Readonly<Record<string, string>>
   | undefined;
 
 const isLocalDevelopmentRuntime = !isElectronAppPackaged();
+export const isYzProduct =
+  typeof __YZ_BRAND_BUILD__ !== "undefined" && __YZ_BRAND_BUILD__;
+export const packagedRuoyiBaseUrl =
+  !isYzProduct
+    ? undefined
+    : typeof __YZ_RUOYI_BASE_URL__ === "string" && __YZ_RUOYI_BASE_URL__.trim()
+      ? __YZ_RUOYI_BASE_URL__.trim()
+      : undefined;
 export const desktopRuntimeEnv: ZCodeRuntimeEnv = isLocalDevelopmentRuntime
   ? "development"
   : "production";
@@ -71,7 +81,8 @@ function isTruthyRuntimeEnvOverride(name: string): boolean {
 // 触发 Electron 单实例锁后只激活已有窗口，Chromedriver 无法接管测试进程。
 // 这里允许测试显式隔离运行时身份，正常桌面/远控路径保持原来的默认值。
 export const runtimeApplicationName =
-  readRuntimeEnvOverride("ZCODE_DESKTOP_APPLICATION_NAME") ??
+  // 产品身份由 bootstrap 的编译期标志确定。
+  (isYzProduct ? "YZCode" : readRuntimeEnvOverride("ZCODE_DESKTOP_APPLICATION_NAME")) ??
   (isLocalDevelopmentRuntime
     ? "ZCode Dev"
     : isPreviewPackagedRuntime
@@ -665,6 +676,7 @@ export function buildHostProcessEnv(
   // 少了这一行，production 包和 dev 的非法取值都会原样穿透到 Host。
   delete inheritedEnv[ZCODE_DYNAMIC_WORKFLOW_MODE_ENV];
 
+  if (isYzProduct) delete inheritedEnv.ZCODE_SESSION_DB;
   return {
     ...inheritedEnv,
     // OTLP 凭据只定向传到 host；host 初始化 services 时会立即捕获并从 process.env 清除，
@@ -675,10 +687,16 @@ export function buildHostProcessEnv(
     [ZCODE_RUNTIME_ENV_KEY]: resolveHostProcessNodeEnv(),
     // 显式注入编译期产品身份，保证主进程与 host 的身份语义一致；地址独立解析。
     // inheritedEnv 从 .env 通用变量补齐 ZCode/ZAI 链接，未覆盖时统一使用线上默认值。
+    // 编译进安装包的 YZ 产品隔离目录与本地 RuoYi 地址，在 Main -> Host -> Agent 边界显式下发。
+    ZCODE_PRODUCT_DATA_DIR: isYzProduct ? ".yzcode" : ".zcode",
+    ZCODE_IS_YZ_PRODUCT: isYzProduct ? "1" : "0",
+    ...(isYzProduct ? { ZCODE_HOME: join(dataBaseDir, ".yzcode"), ZCODE_STORAGE_DIR: join(dataBaseDir, ".yzcode"), ZCODE_SESSION_DB_PATH: join(dataBaseDir, ".yzcode", "cli", "db", "db.sqlite") } : {}),
     ZCODE_ENV,
-    ...(packagedDesktop || !rawInheritedEnv.ZCODE_RUOYI_BASE_URL
-      ? {}
-      : { ZCODE_RUOYI_BASE_URL: rawInheritedEnv.ZCODE_RUOYI_BASE_URL }),
+    ...(packagedRuoyiBaseUrl
+      ? { ZCODE_RUOYI_BASE_URL: packagedRuoyiBaseUrl }
+      : !packagedDesktop && rawInheritedEnv.ZCODE_RUOYI_BASE_URL
+        ? { ZCODE_RUOYI_BASE_URL: rawInheritedEnv.ZCODE_RUOYI_BASE_URL }
+        : {}),
     // Preview 与生产版共享任务、配置和凭据，但不同版本的 Helper 不能互相覆盖或触发降级保护。
     // 只隔离 computer-use 下的运行组件，不改写 ZCODE_HOME / ZCODE_DATA_BASE_DIR 业务数据根。
     ...(isPreviewPackagedRuntime
@@ -692,7 +710,7 @@ export function buildHostProcessEnv(
     // Telemetry 的构建身份必须来自 Desktop 编译期元数据，不能让 Agent 在运行时读取
     // 工作树或根据安装路径猜测；否则同一产品版本的不同修复包无法在 ARMS 中区分。
     [ZCODE_BUILD_COMMIT_ID_ENV]: ZCODE_COMMIT,
-    ...(dataBaseDir !== homedir() ? { ZCODE_DATA_BASE_DIR: dataBaseDir } : {}),
+    ...((isYzProduct || dataBaseDir !== homedir()) ? { ZCODE_DATA_BASE_DIR: dataBaseDir } : {}),
     ...(windowsAppInstallDir
       ? { [ZCODE_WINDOWS_APP_INSTALL_DIR_ENV]: windowsAppInstallDir }
       : {}),

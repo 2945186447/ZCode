@@ -88,6 +88,9 @@ export async function resolveAgentSessionDbPath(
 
   const fromEnv = pickEnvSessionDbPath(env);
   if (fromEnv) return resolveMirroredSessionDbPath(fromEnv, home);
+  if (env.ZCODE_PRODUCT_DATA_DIR === ".yzcode") {
+    return join(env.ZCODE_DATA_BASE_DIR?.trim() || home, ".yzcode", "cli", "db", "db.sqlite");
+  }
 
   // CLI createConfig 的默认 user config 位置在 home（~/.zcode/cli/config.json），
   // 与 App dataBaseDir 无关（评审三轮 CR-01 第 1 条，zcode-protocol-entrypoint 实证）。

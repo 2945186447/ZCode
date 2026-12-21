@@ -390,6 +390,11 @@ describe("shared ZCode credentials", () => {
 describe("shared ZCode credentials path", () => {
   const credentialsFileEnv = "ZCODE_CREDENTIALS_FILE";
 
+  it("YZ 凭据使用显式数据根下的独立产品目录", () => {
+    const baseDir = join(tmpdir(), "yz-explicit-root");
+    expect(resolveSharedZCodeCredentialsPath({ env: { ZCODE_DATA_BASE_DIR: baseDir, ZCODE_PRODUCT_DATA_DIR: ".yzcode" } })).toBe(join(baseDir, ".yzcode", "v2", "credentials.json"));
+  });
+
   it("uses the host-assigned credentials file before the data base dir", () => {
     const assigned = join(tmpdir(), "zcode-server-root", "credentials", "credentials.json");
     expect(

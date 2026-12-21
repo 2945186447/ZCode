@@ -61,6 +61,9 @@ const VISUALIZE_MIGRATION_KEY = "visualizeDefaultOffMigrated";
 
 const DEFAULT_CONFIG_FILE = "config.json";
 const DEFAULT_BASE_DIR = "~/.zcode/cli";
+const defaultBaseDir = () => process.env.ZCODE_PRODUCT_DATA_DIR === ".yzcode"
+  ? join(process.env.ZCODE_DATA_BASE_DIR?.trim() || homedir(), ".yzcode", "cli")
+  : DEFAULT_BASE_DIR;
 
 /**
  * Resolve path with ~ expansion
@@ -79,7 +82,7 @@ export function loadFileConfig(filePath?: string, options: FileConfigOptions = {
   const resolvedPath = filePath
     ? resolvePath(filePath)
     : join(
-        resolvePath(options.baseDir ?? DEFAULT_BASE_DIR),
+        resolvePath(options.baseDir ?? defaultBaseDir()),
         options.configFileName ?? DEFAULT_CONFIG_FILE,
       );
 
@@ -517,7 +520,7 @@ export async function removeSuppressedBuiltinInFileConfig(
  * Get default config file path
  */
 export function getDefaultConfigPath(): string {
-  return join(resolvePath(DEFAULT_BASE_DIR), DEFAULT_CONFIG_FILE);
+  return join(resolvePath(defaultBaseDir()), DEFAULT_CONFIG_FILE);
 }
 
 /**

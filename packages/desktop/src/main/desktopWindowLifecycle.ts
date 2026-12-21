@@ -82,6 +82,7 @@ export function createWindow(options: {
 }) {
   const win = createBrowserWindow({
     iconPath: options.iconPath,
+    title: app.getName(),
     preloadPath: options.preloadPath,
     bootstrap: {
       restoreSession: options.bootstrap?.restoreSession ?? true,

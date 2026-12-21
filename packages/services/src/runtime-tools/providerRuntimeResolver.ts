@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, resolve as resolvePath } from "node:path";
+import { dirname, join, resolve as resolvePath } from "node:path";
 import { ZCODE_AGENT_RUNTIME, sanitizeZCodeRuntimeEnvInPlace } from "@zcode/shared";
 import { getDataBaseDir, getProviderWorkspaceConfigDir } from "../paths.js";
 import { buildRuntimeProcessEnvPatch } from "./runtimeCommandEnv.js";
@@ -60,7 +60,7 @@ export function buildCleanEnv(
       delete env[nonCanonicalPathKey];
     }
   }
-  if (provider === "glm") {
+  if (provider === "glm" && process.env.ZCODE_PRODUCT_DATA_DIR !== ".yzcode") {
     const glmHome = getDataBaseDir();
     // Bugfix: GLM agent 会把 config/session 产物写到 dataBaseDir 下的 ~/.zcode/cli。
     // 这里统一把子进程 HOME 切到 dataBaseDir，保证“写入目录”和“运行时读取目录”始终一致。
@@ -71,6 +71,16 @@ export function buildCleanEnv(
   }
   Object.assign(env, buildRuntimeProcessEnvPatch(env));
   if (extra) Object.assign(env, extra);
+  const isYzProduct = process.env.ZCODE_PRODUCT_DATA_DIR === ".yzcode";
+  if (isYzProduct) {
+    // YZ 不改 HOME；显式下发同一个产品根，防止 CLI 的旧 storage.dir 指向上游数据。
+    env.ZCODE_DATA_BASE_DIR = getDataBaseDir();
+    env.ZCODE_PRODUCT_DATA_DIR = ".yzcode";
+    env.ZCODE_STORAGE_DIR = join(getDataBaseDir(), ".yzcode");
+    env.ZCODE_SESSION_DB_PATH = join(getDataBaseDir(), ".yzcode", "cli", "db", "db.sqlite");
+    delete env.ZCODE_SESSION_DB;
+    delete env.ZCODE_CREDENTIALS_FILE;
+  }
   return env;
 }
 

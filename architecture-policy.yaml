@@ -2108,6 +2108,10 @@ global:
   acceptedUpstreamSnapshot: scripts/architecture/upstream-snapshot.json
 
 exceptions:
+  - id: yz-desktop-bootstrap-and-storage
+    rule: unmanaged-new-file
+    paths: [packages/desktop/src/main/yz-main.ts, packages/desktop/src/main/resourceManagerStorage.ts]
+    reason: 限定桌面产品启动入口及已有存储管理适配器的产品根接线，不扩展 desktop 未受管模块的准入范围。
   - id: official-glm54-model-id-catalog-edit
     rule: unmanaged-new-file
     paths: [packages/shared/src/official-glm-model-id.ts]
