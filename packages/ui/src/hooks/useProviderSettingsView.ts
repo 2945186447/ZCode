@@ -8,6 +8,8 @@ import {
   type ProviderSettingsState,
 } from "@/lib/providerSettingsSnapshot.js";
 
+const PROVIDER_SETTINGS_VIEW_TIMEOUT_MS = 15_000;
+
 export interface ProviderSettingsRead {
   state: ProviderSettingsState;
   reload(): void;
@@ -96,7 +98,7 @@ export function useProviderSettingsServiceView(
       }
     };
     const subscription = service.onDidChange(commit);
-    void service.getView().then(commit, (cause) => {
+    void getProviderSettingsViewWithTimeout(service).then(commit, (cause) => {
       if (generation !== generationRef.current) return;
       const error = cause instanceof Error ? cause : new Error(String(cause));
       logger.warn("[ProviderSettings] 加载目标 Environment 失败", { error });
@@ -118,4 +120,19 @@ export function useProviderSettingsServiceView(
       [commitView],
     ),
   };
+}
+
+function getProviderSettingsViewWithTimeout(
+  service: IProviderSettingsService,
+): Promise<ProviderSettingsView> {
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<ProviderSettingsView>((_, reject) => {
+    timeoutId = setTimeout(() => {
+      reject(new Error("加载模型供应商配置超时，请重试"));
+    }, PROVIDER_SETTINGS_VIEW_TIMEOUT_MS);
+  });
+
+  return Promise.race([service.getView(), timeout]).finally(() => {
+    if (timeoutId !== undefined) clearTimeout(timeoutId);
+  });
 }

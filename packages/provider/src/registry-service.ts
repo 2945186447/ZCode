@@ -11,10 +11,11 @@ import {
   type Provider,
   type ProviderModel,
 } from "./resolver.js";
-import type {
-  AccountProviderConfigSnapshot,
-  ProviderConfigSnapshot,
-  ProviderSource,
+import {
+  createFailClosedAccountProviderConfigSnapshot,
+  type AccountProviderConfigSnapshot,
+  type ProviderConfigSnapshot,
+  type ProviderSource,
 } from "./sources.js";
 
 export interface ProviderRegistryServiceSnapshot {
@@ -203,12 +204,20 @@ export class ProviderRegistryService {
       this.#assertNotDisposed();
 
       if (account.basedOnZCodeBuiltinRevision !== config.zcodeBuiltinRevision) {
-        // Built-in 已变化但 Account 仍基于旧事实时，继续服务上一份完整 Registry。
-        // 当前 generation 结束；等待 Account Source 的后续 change 再一次性发布最终组合。
-        this.#completedGeneration = generation;
-        if (this.#snapshot) this.#resolveRefreshWaiters(generation, this.#snapshot);
-        reasons.clear();
-        continue;
+        if (this.#snapshot) {
+          // Built-in 已变化但 Account 仍基于旧事实时，继续服务上一份完整 Registry。
+          // 当前 generation 结束；等待 Account Source 的后续 change 再一次性发布最终组合。
+          this.#completedGeneration = generation;
+          this.#resolveRefreshWaiters(generation, this.#snapshot);
+          reasons.clear();
+          continue;
+        }
+
+        // 首次启动时没有旧 Registry 可供继续服务。等待 Account Source 的 change
+        // 会让 start() 永久 pending（例如未登录或账号同步尚未启动），进而让设置页
+        // 永久停留在 loading。先基于当前 Built-in 发布一个 fail-closed Overlay；
+        // 账号事实到达后再通过 source change 原子刷新到最终组合。
+        account = createFailClosedAccountProviderConfigSnapshot(config);
       }
 
       if (this.#hasSameSourceRevisions(config, account)) {

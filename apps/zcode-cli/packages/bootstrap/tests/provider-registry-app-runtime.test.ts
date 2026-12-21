@@ -10,10 +10,17 @@ import {
   type Model,
 } from "@zcode/contracts";
 import {
+  ModelConfigRules,
   ModelConfig,
   ModelOptionSpecsConfig,
   ModelPropertiesConfig,
+  ProviderConfigMap,
   ProviderRegistry,
+  ProviderRegistryService,
+  ProviderTemplateMap,
+  type AccountProviderConfigSnapshot,
+  type ProviderConfigSnapshot,
+  type ProviderSource,
 } from "@zcode/provider";
 import { describe, expect, it, vi } from "vitest";
 import { createZCodeApp } from "../src/app/create-app.js";
@@ -32,6 +39,33 @@ vi.mock("../src/model-factory.js", async (importOriginal) => ({
 }));
 
 describe("ZCode App Provider Registry runtime", () => {
+  it("首次启动遇到 Account revision 不匹配时使用 fail-closed 快照并完成启动", async () => {
+    const config: ProviderConfigSnapshot = {
+      revision: "config-1",
+      zcodeBuiltinRevision: "builtin-1",
+      personalRevision: "personal-1",
+      zcodeBuiltinProviders: ProviderConfigMap.empty(),
+      zcodeBuiltinProviderTemplates: ProviderTemplateMap.empty(),
+      personalProviders: ProviderConfigMap.empty(),
+      zcodeBuiltinModelRules: ModelConfigRules.empty(),
+      personalModels: ModelConfigRules.empty(),
+      personalProviderOrder: [],
+    };
+    const account: AccountProviderConfigSnapshot = {
+      revision: "account-old",
+      basedOnZCodeBuiltinRevision: "builtin-old",
+      providers: ProviderConfigMap.empty(),
+    };
+    const configSource = createStaticProviderSource(config);
+    const accountSource = createStaticProviderSource(account);
+    const service = new ProviderRegistryService({ configSource, accountSource });
+
+    await expect(service.start()).resolves.toBeUndefined();
+
+    expect(service.getSnapshot()?.account.basedOnZCodeBuiltinRevision).toBe("builtin-1");
+    service.dispose();
+  });
+
   it.each(["", "   ", "high", "invalid"])(
     "同名模型跨 Provider 命令通过真实 Registry/facade 校验 thought=%j",
     async (thought) => {
@@ -433,6 +467,13 @@ describe("ZCode App Provider Registry runtime", () => {
     createModelAdapterMock.mockReset();
   });
 });
+
+function createStaticProviderSource<T>(snapshot: T): ProviderSource<T> {
+  return {
+    read: async () => snapshot,
+    onDidChange: () => () => {},
+  };
+}
 
 function provider() {
   return {

@@ -5,6 +5,8 @@ import { createServiceLogger } from "#src/logger/serviceLogger.js";
 const log = createServiceLogger("ruoyi-gateway-config");
 const gatewayCredentialKey = "ruoyi:gateway:api_key";
 
+const gatewayApiTypeSchema = z.enum(["openai-chat-completions", "openai-responses"]);
+
 const gatewayModelSchema = z.object({ modelId: z.string().trim().min(1) }).strict();
 const gatewayResponseSchema = z
   .object({
@@ -18,7 +20,7 @@ const gatewayResponseSchema = z
         apiKey: z.string().trim().min(1).optional(),
         providerCode: z.string().trim().min(1).optional(),
         providerName: z.string().trim().min(1).optional(),
-        apiType: z.literal("openai-chat-completions").optional(),
+        apiType: gatewayApiTypeSchema.default("openai-responses"),
         models: z.array(gatewayModelSchema).optional(),
       })
       .strict()
@@ -36,7 +38,7 @@ export interface RuoyiGatewayConfigSnapshot {
   readonly gatewayBaseUrl?: string;
   readonly providerCode?: string;
   readonly providerName?: string;
-  readonly apiType?: "openai-chat-completions";
+  readonly apiType?: z.infer<typeof gatewayApiTypeSchema>;
   readonly models: readonly RuoyiGatewayModel[];
 }
 

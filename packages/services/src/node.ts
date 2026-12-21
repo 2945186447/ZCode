@@ -1986,12 +1986,16 @@ export function createLocalServices(options: {
     const providerSettings = providerRuntime.providerSettings;
     const apiKey = await credentialService.load("ruoyi:gateway:api_key");
     if (!apiKey) throw new Error("RuoYi gateway credential is unavailable");
-    const providerName = snapshot.providerName ?? "若依网关";
+    const providerName = snapshot.providerName ?? "yonzee";
     const view = await providerSettings.getView();
-    const existing = view.providers.find((provider) => provider.providerName === providerName);
+    // 兼容旧版本已下发的“若依网关”，首次刷新时直接迁移同一个 Provider，避免产生重复供应商。
+    const existing = view.providers.find(
+      (provider) => provider.providerName === providerName || provider.providerName === "若依网关",
+    );
     ruoyiGatewayProviderId = existing?.providerId ?? ruoyiGatewayProviderId;
     if (
       existing &&
+      existing.providerName === providerName &&
       existing.effectiveConfig.api?.baseUrl === snapshot.gatewayBaseUrl &&
       existing.effectiveConfig.api?.type === snapshot.apiType &&
       existing.effectiveConfig.access?.type === "api-key" &&
@@ -2024,8 +2028,23 @@ export function createLocalServices(options: {
         },
       );
     }
+    const existingModelIds = new Set(existing?.models.map((model) => model.modelId) ?? []);
     for (const model of snapshot.models) {
-      await providerSettings.addPersonalModel(ruoyiGatewayProviderId, model.modelId, {});
+      if (existingModelIds.has(model.modelId)) continue;
+      // 先按 Provider 的 openai-responses API 解析内置模型规则，再写入模型。
+      // 这样动态下发的模型使用 OpenAI Responses 的参数映射，而不是空配置的通用回退。
+      const recommendedConfig = (
+        await providerSettings.resolveModelConfig({
+          providerId: ruoyiGatewayProviderId,
+          modelId: model.modelId,
+        })
+      ).inheritedConfig;
+      await providerSettings.addPersonalModel(
+        ruoyiGatewayProviderId,
+        model.modelId,
+        recommendedConfig,
+        true,
+      );
     }
   };
   const modelSelectionReadinessSource = providerRuntime.modelSelection;
