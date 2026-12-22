@@ -4,12 +4,9 @@ import {
   DesktopCommandIds,
   desktopMenuMessageIds,
   getDesktopMenuMessage,
-  ZCODE_PRODUCT_FLAVOR,
   type DesktopCommandId,
   type Locale,
 } from "@zcode/shared";
-
-import { isYzProduct } from "./desktopRuntimeEnv.js";
 
 let desktopTray: Tray | null = null;
 let rebuildDesktopTrayContextMenu: (() => void) | null = null;
@@ -20,11 +17,11 @@ export function resolveDesktopTrayIconPath(platform: NodeJS.Platform = process.p
   if (platform === "linux") {
     return app.isPackaged
       ? join(process.resourcesPath, "icon.png")
-      : join(import.meta.dirname, "../../build/icon.png");
+      : join(import.meta.dirname, "../../build/yz-512.png");
   }
   return app.isPackaged
     ? join(process.resourcesPath, "tray_icon.ico")
-    : join(import.meta.dirname, "../../build", isYzProduct ? "yz-icon.ico" : "icon.ico");
+    : join(import.meta.dirname, "../../build/yz-icon.ico");
 }
 
 export function createDesktopTray(options: {
@@ -53,10 +50,8 @@ export function createDesktopTray(options: {
     return null;
   }
 
-  const getLabel = (id: (typeof desktopMenuMessageIds)[keyof typeof desktopMenuMessageIds]) => {
-    const label = getDesktopMenuMessage(options.getLocale(), id);
-    return isYzProduct ? label.replaceAll("ZCode", "YZCode") : label;
-  };
+  const getLabel = (id: (typeof desktopMenuMessageIds)[keyof typeof desktopMenuMessageIds]) =>
+    getDesktopMenuMessage(options.getLocale(), id);
   const showTrayWindow = () => {
     void Promise.resolve(options.showCurrentWindow()).catch((error) => {
       options.logger.warn("[desktop-tray] failed to show current window", error);
@@ -74,7 +69,7 @@ export function createDesktopTray(options: {
     desktopTray?.setContextMenu(
       Menu.buildFromTemplate([
         {
-          label: getLabel(desktopMenuMessageIds.trayOpenZCode),
+          label: getLabel(desktopMenuMessageIds.trayOpenYzCode),
           click: showTrayWindow,
         },
         { type: "separator" },
@@ -87,19 +82,6 @@ export function createDesktopTray(options: {
           click: () => executeTrayCommand(DesktopCommandIds.OpenWorkspace),
         },
         { type: "separator" },
-        // 更新入口跟随产品身份：Preview（含生产后端的 Preview）禁用更新器，托盘也不能露出入口。
-        ...(!isYzProduct && ZCODE_PRODUCT_FLAVOR === "production"
-          ? [
-              {
-                label: getLabel(desktopMenuMessageIds.helpCheckForUpdates),
-                click: () => executeTrayCommand(DesktopCommandIds.CheckForUpdates),
-              },
-            ]
-          : []),
-        {
-          label: getLabel(desktopMenuMessageIds.helpAbout),
-          click: () => executeTrayCommand(DesktopCommandIds.ShowAbout),
-        },
         {
           // 托盘只提供日志诊断入口，避免右键菜单暴露清除全部数据操作；复用应用菜单导出命令。
           label: getLabel(desktopMenuMessageIds.helpExportLogs),

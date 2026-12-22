@@ -106,6 +106,10 @@ describe("会话模型从 Registry 下架后提示重选 E2E", () => {
 
     // 3. 模型失效横幅先于历史投影错误显示；输入正文后发送按钮仍被阻止（提交门禁与横幅同源）。
     await waitForBannerText(UNAVAILABLE_BANNER_TEXT, "Provider 下架后没有显示模型失效横幅");
+    const banner = $(`[data-testid="${TID_CHAT_ERROR_BANNER}"]`);
+    await expect(banner.$('button[aria-label="反馈问题"]')).not.toExist();
+    await expect(banner.$('button[aria-label="复制"]')).toBeDisplayed();
+    await expect(banner.$(`button[aria-label="${DISMISS_BANNER_LABEL}"]`)).toBeDisplayed();
     expect(await bannerContains(PRIOR_ERROR_BANNER_TEXT)).toBe(false);
     await setV4ComposerText(`E2E_MODEL_UNAVAILABLE_BLOCKED_${runId}`);
     await browser.waitUntil(async () => (await readSendButtonState()) === "disabled", {

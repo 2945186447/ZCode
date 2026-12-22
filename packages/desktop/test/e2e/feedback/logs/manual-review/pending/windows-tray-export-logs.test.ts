@@ -39,9 +39,25 @@ describe("Windows 托盘导出日志", () => {
     });
 
     try {
-      for (const [locale, label, removedLabel] of [
-        ["en-US", "Export logs", "Clear all data"],
-        ["zh-CN", "导出日志", "清除所有数据"],
+      for (const [locale, label, removedLabel, openZCode, openYzCode, aboutZCode, aboutYzCode] of [
+        [
+          "en-US",
+          "Export logs",
+          "Clear all data",
+          "Open ZCode",
+          "Open YZCode",
+          "About ZCode",
+          "About YZCode",
+        ],
+        [
+          "zh-CN",
+          "导出日志",
+          "清除所有数据",
+          "打开 ZCode",
+          "打开 YZCode",
+          "关于 ZCode",
+          "关于 YZCode",
+        ],
       ] as const) {
         await browser.execute(async (value) => {
           await (window as unknown as DesktopBridge).zcode.setApplicationLocale(value);
@@ -49,6 +65,11 @@ describe("Windows 托盘导出日志", () => {
         const labels = await browser.electron.execute(() =>
           (globalThis as TrayTestGlobal).__trayExportCapture?.menu?.items.map((item) => item.label),
         );
+        expect(labels?.[0]).toBe(openYzCode);
+        expect(labels).not.toContain(openZCode);
+        expect(labels).not.toContain(aboutZCode);
+        expect(labels).not.toContain(aboutYzCode);
+        expect(labels).not.toContain(locale === "zh-CN" ? "检查更新" : "Check for Updates");
         expect(labels).toContain(label);
         expect(labels).not.toContain(removedLabel);
       }

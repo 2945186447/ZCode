@@ -11,7 +11,7 @@ Windows close-to-tray behavior is enabled by default. Users can disable `closeTo
 - On Windows, the tray is created after `app.whenReady()`. Linux creation follows the capability checks in [Linux close-to-tray](desktop/linux-close-to-tray.md).
 - The tray instance is held by `packages/desktop/src/main/desktopTray.ts` module state so Electron does not garbage collect it.
 - Left-click and double-click call `primaryWindowCoordinator.ensurePrimaryWindow("tray-show-current-window")`, reusing the current window restore/create logic.
-- The context menu exposes Open ZCode, New Task, Open Workspace, Check for Updates (production only), About, Export Logs, and Quit. Export Logs replaces Clear All Data in the same position; the tray no longer exposes data deletion.
+- The YZCode context menu always exposes Open YZCode, New Task, Open Workspace, Export Logs, and Quit. The tooltip is YZCode. About, the official update action, and data deletion are absent in development and packaged builds, independent of brand flags.
 - Task and workspace commands reuse `executeDesktopCommandForApp` and existing `DesktopCommandIds`; no new IPC protocol is introduced.
 - Quit calls the existing `app.quit()` path, so `before-quit` confirmation and host process cleanup stay centralized.
 - Export Logs reuses `DesktopCommandIds.ExportLogs`, matching the desktop application menu's archive creation and system file reveal. The existing tray command flow restores the primary window before exporting. Labels follow the current application locale through the existing desktop menu translations.
@@ -47,7 +47,7 @@ When enabled:
 - Clicking the Windows close button hides the current window instead of closing it.
 - The close-window command and shortcut follow the same `BrowserWindow.close()` path, so they also hide the window.
 - The handler does not check whether this is the last window because the current desktop product is single-window.
-- Tray left-click, tray double-click, and Open ZCode call `primaryWindowCoordinator.ensurePrimaryWindow("tray-show-current-window")`, which restores hidden or minimized windows before focusing them.
+- Tray left-click, tray double-click, and Open YZCode call `primaryWindowCoordinator.ensurePrimaryWindow("tray-show-current-window")`, which restores hidden or minimized windows before focusing them.
 - Launching a second Windows instance also calls `show()` for an existing hidden window before focusing it.
 - Explicit quit paths still exit the app. Tray Quit marks an explicit quit request before `app.quit()`, so the close handler does not convert that quit into a hide.
 - Auto-update install and relaunch paths keep using the existing force-quit preparation flow and are not affected by the hide setting.
@@ -72,9 +72,9 @@ E2E_PROVIDER_REPLAY_FIXTURE_PATH=packages/desktop/test/e2e/fixtures/upstream/com
 
 ## Resources
 
-Development reads the tray icon from `packages/desktop/build/icon.ico`.
+Development reads `build/yz-icon.ico` on Windows and `build/yz-512.png` on Linux. Both use the same YZ mark as `LoginPanelLogo` in `WelcomeScreen.tsx` (`build/yz-logo.svg`).
 
-Packaged builds copy the same ICO into Electron resources as `tray_icon.ico` through `packages/desktop/electron-builder.config.js`; main resolves it from `process.resourcesPath`.
+Packaged builds use the same YZ ICO as `tray_icon.ico` on Windows and the YZ PNG as `icon.png` on Linux, resolved from `process.resourcesPath`. Verify the Windows notification-area icon visually at normal and high DPI; it must show YZ rather than the old Z mark.
 
 ## Compatibility
 

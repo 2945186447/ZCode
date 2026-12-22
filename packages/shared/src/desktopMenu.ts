@@ -49,7 +49,7 @@ export const desktopMenuMessageIds = {
   helpRestartToUpdate: "desktopMenu.help.restartToUpdate",
   dockShowCurrentWindow: "dock.menu.showCurrentWindow",
   trayTooltip: "tray.tooltip",
-  trayOpenZCode: "tray.menu.openZCode",
+  trayOpenYzCode: "tray.menu.openYzCode",
   trayQuit: "tray.menu.quit",
 } as const;
 
@@ -112,8 +112,8 @@ export const desktopMenuMessages: Record<"zh-CN" | "en-US", DesktopMenuLocaleMes
     "desktopMenu.help.downloadingUpdateProgress": "正在下载更新... {progress}",
     "desktopMenu.help.restartToUpdate": "重启以更新（{version}）",
     "dock.menu.showCurrentWindow": "显示当前窗口",
-    "tray.tooltip": "ZCode",
-    "tray.menu.openZCode": "打开 ZCode",
+    "tray.tooltip": "YZCode",
+    "tray.menu.openYzCode": "打开 YZCode",
     "tray.menu.quit": "退出",
   },
   "en-US": {
@@ -164,8 +164,8 @@ export const desktopMenuMessages: Record<"zh-CN" | "en-US", DesktopMenuLocaleMes
     "desktopMenu.help.downloadingUpdateProgress": "Downloading update... {progress}",
     "desktopMenu.help.restartToUpdate": "Restart to update ({version})",
     "dock.menu.showCurrentWindow": "Show current window",
-    "tray.tooltip": "ZCode",
-    "tray.menu.openZCode": "Open ZCode",
+    "tray.tooltip": "YZCode",
+    "tray.menu.openYzCode": "Open YZCode",
     "tray.menu.quit": "Quit",
   },
 };
