@@ -2590,6 +2590,16 @@ exceptions:
     paths:
       - packages/zcode-cua/src/**
     reason: The whole zcode-cua producer package (broker, native adapters, tools) entered the repo after the gate timestamp as pre-existing code moved from a separate repository; adopting its internal layers needs a dedicated CONTRACT pass (it has known internal cycles by design), not a mechanical split in this branch.
+  - id: yzcode-ui-new-files-current-change
+    rule: unmanaged-new-file
+    paths:
+      - packages/ui/src/app-shell/useWorkflowRunPaneSettings.ts
+      - packages/ui/src/hooks/useBotBoundGroups.ts
+      - packages/ui/src/hooks/useBotPrivateDeliveryRetry.ts
+      - packages/ui/src/hooks/useBrowserSitePermissions.ts
+      - packages/ui/src/hooks/useOnboardingRecordService.ts
+      - packages/ui/src/v4/telemetry/useSessionOpenArmsTelemetry.ts
+    reason: 这些文件是当前 YZCode UI 变更中的既有 UI hooks/投影实现，均位于现有 packages/ui 未受管模块并通过现有公开 hooks、platform、logger 或组件入口接入；登记精确路径以保留模块边界，不机械接管整个 UI 模块。
   - id: ui-more-locales-new-files
     rule: unmanaged-new-file
     paths:
