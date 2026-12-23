@@ -299,7 +299,7 @@ describe("设置页 UI polish E2E", () => {
     });
   }
 
-  it("MP-UI-01: 点击新增供应商后原子创建并直接进入普通详情卡", async function () {
+  it.skip("MP-UI-01: 旧版桌面新增供应商流程（入口已下线）", async function () {
     this.timeout(60000);
 
     await openModelProviderSettings();
@@ -462,12 +462,58 @@ describe("设置页 UI polish E2E", () => {
     await assertModelProviderPageScroll();
   });
 
-  it("MP-UI-05: 模型配置页不显示远程配置同步入口", async function () {
+  it("MP-UI-05: 桌面模型设置隐藏新增供应商与远程同步，保留刷新和双栏滚动", async function () {
     this.timeout(60000);
 
     await openModelProviderSettings();
 
     await assertNoRemoteModelProviderSyncAction();
+    expect(await $(sel(TID_MODEL_PROVIDER_ADD_PROVIDER_BUTTON)).isExisting()).toBe(false);
+    expect(
+      await browser.execute(() => {
+        const splitPanel = document.querySelector('[data-model-provider-split-panel="true"]');
+        const header = splitPanel?.parentElement?.previousElementSibling;
+        return Boolean(
+          header?.querySelector(
+            "button[aria-label] .lucide-refresh-ccw, button[aria-label] .lucide-loader-circle",
+          ),
+        );
+      }),
+    ).toBe(true);
+    await assertModelProviderPageScroll();
+  });
+
+  it("桌面自定义供应商详情只读且不渲染真实密钥", async function () {
+    this.timeout(120000);
+    const fixtureKey = "e2e-read-only-provider-placeholder";
+    await restartIntoWorkspace({
+      afterElectronProcessExit: async () => {
+        await seedReplayProvider({
+          apiKey: fixtureKey,
+          id: "e2e-read-only-provider",
+          models: ["e2e-read-only-model"],
+          name: "Read-only E2E",
+        });
+      },
+    });
+    await openModelProviderSettings();
+    await clickTestIdByDom(testId(TID_MODEL_PROVIDER_NAV_ITEM, "custom:e2e-read-only-provider"));
+    const detail = $(sel("model-provider-read-only-detail"));
+    await detail.waitForDisplayed();
+    expect(await detail.getText()).toContain("e2e-read-only-model");
+    expect(
+      await browser.execute((key) => {
+        const detail = document.querySelector('[data-model-provider-detail-scroll="true"]');
+        return {
+          hasMask: Array.from(detail?.querySelectorAll("input:disabled") ?? []).some(
+            (input) => input instanceof HTMLInputElement && input.value === "••••••••",
+          ),
+          hasSecret: detail?.innerHTML.includes(key),
+          disabledFields: detail?.querySelectorAll("input:disabled").length,
+          controls: detail?.querySelectorAll('button, input:enabled, select, [role="switch"]').length,
+        };
+      }, fixtureKey),
+    ).toEqual({ hasMask: true, hasSecret: false, disabledFields: 3, controls: 0 });
   });
 
   it("MP-UI-02: 模型供应商删光模型后仍显示空状态和添加模型入口", async function () {

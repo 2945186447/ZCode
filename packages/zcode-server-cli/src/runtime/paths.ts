@@ -2,8 +2,15 @@ import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from "node:path";
 
+type ProductDataDir = ".zcode" | ".yzcode";
+
+function configuredProductDataDir(env: NodeJS.ProcessEnv): ProductDataDir {
+  return env.ZCODE_PRODUCT_DATA_DIR?.trim() === ".yzcode" ? ".yzcode" : ".zcode";
+}
+
 export interface ServerLayout {
   readonly dataBaseDir: string;
+  readonly productDataDir: ProductDataDir;
   readonly serverRoot: string;
   readonly releasesDir: string;
   readonly runDir: string;
@@ -23,23 +30,32 @@ export interface ServerLayout {
   readonly updateLockFile: string;
   /** Supervisor 写出第一份状态前失败时的诊断摘要；不参与任何状态判断（R2 §7.1）。 */
   readonly supervisorStartupFailureFile: string;
-  /** 与同机 Desktop 共用的凭据文件 `<dataBaseDir>/.zcode/v2/credentials.json`。 */
+  /** 与同产品 Desktop 共用的凭据文件 `<dataBaseDir>/<productDataDir>/v2/credentials.json`。 */
   readonly sharedCredentialsFile: string;
   /** Server 自有凭据文件；所在目录存在即表示已改用自有库（ZCT-2120452663971209216）。 */
   readonly serverCredentialsFile: string;
 }
 
 export function getDefaultServerDataRoot(): string {
+  const assignedRoot = process.env.ZCODE_SERVER_ROOT?.trim();
+  if (
+    assignedRoot &&
+    isAbsolute(assignedRoot) &&
+    inferStandardProductDataDir(assignedRoot) === ".yzcode"
+  ) {
+    return assignedRoot;
+  }
   const configured = process.env.ZCODE_DATA_BASE_DIR?.trim();
-  return join(configured || homedir(), ".zcode", "server");
+  return serverDataRootFromBase(configured || homedir(), configuredProductDataDir(process.env));
 }
 
 export function resolveServerLayout(serverRoot = getDefaultServerDataRoot()): ServerLayout {
   const root = resolve(serverRoot);
   const runDir = join(root, "run");
-  const dataBaseDir = inferDataBaseDir(root);
+  const { dataBaseDir, productDataDir } = inferProductLayout(root);
   return {
     dataBaseDir,
+    productDataDir,
     serverRoot: root,
     releasesDir: join(root, "releases"),
     runDir,
@@ -61,7 +77,7 @@ export function resolveServerLayout(serverRoot = getDefaultServerDataRoot()): Se
     updateTransactionFile: join(root, "update-transaction.json"),
     updateLockFile: join(runDir, "update.lock"),
     supervisorStartupFailureFile: join(runDir, "supervisor-startup-failure.json"),
-    sharedCredentialsFile: join(dataBaseDir, ".zcode", "v2", "credentials.json"),
+    sharedCredentialsFile: join(dataBaseDir, productDataDir, "v2", "credentials.json"),
     serverCredentialsFile: join(root, "credentials", "credentials.json"),
   };
 }
@@ -90,16 +106,52 @@ export async function resolveCanonicalServerRoot(
 export async function resolveCanonicalServerLayout(
   serverRoot = getDefaultServerDataRoot(),
 ): Promise<ServerLayout> {
-  return resolveServerLayout(await resolveCanonicalServerRoot(serverRoot));
+  const inputRoot = resolve(serverRoot);
+  const layout = resolveServerLayout(await resolveCanonicalServerRoot(inputRoot));
+  const inputProduct = inferStandardProductDataDir(inputRoot);
+  if (
+    (inputProduct === ".yzcode" && layout.productDataDir !== inputProduct) ||
+    (inputProduct === ".zcode" && layout.productDataDir === ".yzcode")
+  ) {
+    throw new Error("Source Server root resolves into a different product namespace");
+  }
+  return layout;
 }
 
-function inferDataBaseDir(serverRoot: string): string {
-  const parent = dirname(serverRoot);
-  if (basename(serverRoot) === "server" && basename(parent) === ".zcode") {
-    return dirname(parent);
+function inferStandardProductDataDir(serverRoot: string): ProductDataDir | undefined {
+  if (basename(serverRoot) !== "server") return undefined;
+  const productDataDir = basename(dirname(serverRoot));
+  return productDataDir === ".yzcode" || productDataDir === ".zcode" ? productDataDir : undefined;
+}
+
+function inferProductLayout(
+  serverRoot: string,
+): Pick<ServerLayout, "dataBaseDir" | "productDataDir"> {
+  const productDataDir = inferStandardProductDataDir(serverRoot);
+  if (productDataDir) return { dataBaseDir: dirname(dirname(serverRoot)), productDataDir };
+  // 非标准的显式 server root 仍保持原有隔离布局，不向其父目录扩散 Agent/SQLite 数据。
+  return { dataBaseDir: serverRoot, productDataDir: ".zcode" };
+}
+
+export function createServerRuntimeEnv(
+  layout: ServerLayout,
+  env: NodeJS.ProcessEnv = process.env,
+): NodeJS.ProcessEnv {
+  const runtimeEnv: NodeJS.ProcessEnv = {
+    ...env,
+    ZCODE_DATA_BASE_DIR: layout.dataBaseDir,
+    ZCODE_SERVER_ROOT: layout.serverRoot,
+  };
+  if (layout.productDataDir === ".yzcode") {
+    const productRoot = join(layout.dataBaseDir, layout.productDataDir);
+    runtimeEnv.ZCODE_PRODUCT_DATA_DIR = layout.productDataDir;
+    runtimeEnv.ZCODE_STORAGE_DIR = productRoot;
+    runtimeEnv.ZCODE_SESSION_DB_PATH = join(productRoot, "cli", "db", "db.sqlite");
+    delete runtimeEnv.ZCODE_SESSION_DB;
+  } else {
+    delete runtimeEnv.ZCODE_PRODUCT_DATA_DIR;
   }
-  // 非标准的显式 server root 仍保持隔离，不向其父目录扩散 Agent/SQLite 数据。
-  return serverRoot;
+  return runtimeEnv;
 }
 
 export function stablePathId(pathValue: string): string {
@@ -156,6 +208,9 @@ export function assertServerDataRoot(serverRoot: string): string {
   return resolved;
 }
 
-export function serverDataRootFromBase(baseDir: string): string {
-  return join(resolve(baseDir), ".zcode", "server");
+export function serverDataRootFromBase(
+  baseDir: string,
+  productDataDir: ProductDataDir = ".zcode",
+): string {
+  return join(resolve(baseDir), productDataDir, "server");
 }

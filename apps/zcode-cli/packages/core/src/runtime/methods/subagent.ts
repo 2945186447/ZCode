@@ -157,24 +157,17 @@ export function createDefaultSubagentPort(
           request.profile.injectAgentsMd !== false
             ? this.contextSourceSnapshot?.userInstructions
             : undefined;
-        const { selection: profileChildSelection, hasConcreteModel } = resolveSubagentSelection({
+        const { selection: childSelection, hasConcreteModel } = resolveSubagentSelection({
           profileSelection: request.profile.modelSelection,
-          // 默认规则看父会话「实际在用」的模型，与下面继承路径取的 options.model 同源。
           parentSelection: options?.model
             ? modelSelectionFromActiveModel(options.model)
             : this.getSessionModelSelection(),
           overrideSelection: options?.modelOverride?.selection,
-          // 只有内置 profile 且没选「跟随主模型」才套用默认规则；自定义/插件 profile 不受影响。
-          applyDefaultModelRule:
-            request.profile.source === "built-in" && request.profile.inheritParentModel !== true,
           resolveSelection: deps.resolveEffectiveModelSelection,
         });
         const modelOverride = options?.modelOverride;
+        // 直接复用父回合的 Model 才能保留完整的生效选项；Selection 只记录模型身份和思考档位。
         const inheritedModel = !modelOverride && !hasConcreteModel ? options?.model : undefined;
-        // Core Server override 优先于持久化 profile 与父模型继承，但仍只是标准 Selection。
-        const childSelection = inheritedModel
-          ? modelSelectionFromActiveModel(inheritedModel)
-          : profileChildSelection;
         const embeddedSearchEnabled = resolveSubagentEmbeddedSearchEnabled();
         const baseChildEnvInfo = this.contextSourceSnapshot?.envInfo ??
           this.config.envInfo ?? {

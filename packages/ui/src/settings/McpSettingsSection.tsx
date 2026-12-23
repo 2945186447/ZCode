@@ -6,7 +6,11 @@
  * Supports the unified ZCode Agent MCP source backed by settings directories.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { convertToZCodeAgentMcpServer } from "@zcode/shared";
+import {
+  convertToZCodeAgentMcpServer,
+  isRemoteWorkspaceIdentity,
+  RUOYI_IMAGE_MCP_NAME,
+} from "@zcode/shared";
 import {
   TID_MCP_OPEN_AUTHORIZATION_BUTTON,
   TID_PLUGIN_MCP_SERVER_ROW,
@@ -78,10 +82,13 @@ import { useConfigWorkspaceServices as useWorkspaceServices } from "@/workspace-
 import type { ConfigWorkspaceTarget } from "@/workspace-config-catalog/index.js";
 import { getPluginWorkspaceKey } from "@/settings/PluginScopeMenu.js";
 import { ExternalLink, Import, Plus, UploadCloud } from "lucide-react";
+import openAiLogo from "@/assets/provider-icons/model-provider-openai.png";
 import { SettingsSegmentedTabs } from "@/settings/SettingsSegmentedTabs.js";
 import { selectPluginsForScope } from "@/settings/pluginCapabilityProjection.js";
 
 const DEFAULT_MCP_SOURCE: ServerScope = "zcodeagentmcp";
+const EMPTY_MCP_SERVERS: ZCodeMcpServer[] = [];
+const EMPTY_MCP_STATUS_SNAPSHOTS: Record<string, ZCodeMcpServerStatusSnapshot> = {};
 const MCP_OAUTH_AUTHORIZATION_STATUS_REFRESH_MS = 1_000;
 const MCP_OAUTH_AUTHORIZATION_STATUS_REFRESH_DURATION_MS = 5 * 60_000;
 const MCP_OAUTH_AUTHORIZATION_FOLLOWUP_REFRESH_ATTEMPTS = 10;
@@ -544,11 +551,68 @@ function PluginMcpServerList({
   );
 }
 
+function ImageServiceMcpGroup({
+  snapshot,
+  title,
+}: {
+  snapshot?: ZCodeMcpServerStatusSnapshot;
+  title: string;
+}) {
+  const { intl } = useZCodeIntl();
+  const runtimeStatus = snapshot?.status;
+  const status =
+    runtimeStatus === "failed"
+      ? "error"
+      : !runtimeStatus || runtimeStatus === "disabled"
+        ? "unknown"
+        : runtimeStatus;
+  const reason = intl.formatMessage({
+    id:
+      status === "connected"
+        ? "settings.mcp.imageService.connected"
+        : status === "connecting"
+          ? "settings.mcp.status.connectingReason"
+          : status === "error"
+            ? resolveMcpFailureMessageId(snapshot?.failureKind)
+            : status === "unknown"
+              ? "settings.mcp.status.unknownReason"
+              : "settings.mcp.status.disconnectedReason",
+  });
+  return (
+    <section className="space-y-4" data-testid="mcp-image-service-group">
+      <SettingsResourceGroupHeader count={1} title={title} />
+      <SettingsResourceList
+        items={[RUOYI_IMAGE_MCP_NAME]}
+        getKey={(name) => name}
+        renderItem={(name) => (
+          <div className="flex items-center gap-3 px-4 py-3" data-mcp-status={status}>
+            <div className="relative flex size-9 shrink-0 items-center justify-center rounded-lg bg-background">
+              <img src={openAiLogo} alt="" aria-hidden="true" className="size-6 rounded object-contain" />
+              <span className="absolute -right-1 -bottom-1 flex size-4 items-center justify-center rounded-full bg-background">
+                <McpStatusDot status={status} reason={reason} />
+              </span>
+            </div>
+            <div className="min-w-0">
+              <div className="truncate text-ui-base font-medium text-foreground">{name}</div>
+              {status === "error" ? (
+                <McpFailurePresentation error={snapshot?.error} failureKind={snapshot?.failureKind} />
+              ) : (
+                <div className="mt-0.5 text-ui-sm text-foreground-subtle">{reason}</div>
+              )}
+            </div>
+          </div>
+        )}
+      />
+    </section>
+  );
+}
+
 interface McpSettingsSectionProps {
   workspacePath?: string | null;
   workspaceIdentity?: string;
   remoteSessionId?: string;
   remoteTarget?: RemoteTarget;
+  isDesktop: boolean;
   isWebRemoteControl?: boolean;
   scopeFilter: "user" | "workspace";
   parentScopeKey: string;
@@ -570,6 +634,7 @@ export function McpSettingsSection({
   workspaceIdentity,
   remoteSessionId,
   remoteTarget,
+  isDesktop,
   isWebRemoteControl = false,
   scopeFilter,
   parentScopeKey,
@@ -619,8 +684,10 @@ export function McpSettingsSection({
   // snapshot 投影到 B，更不能让后续 effect 把这些敏感配置发送给 B 的 Agent。
   const mcpStoreMatchesActiveWorkspace =
     Boolean(activeWorkspaceKey) && currentMcpStoreWorkspaceKey === activeWorkspaceKey;
-  const servers = mcpStoreMatchesActiveWorkspace ? storedServers : [];
-  const statusSnapshots = mcpStoreMatchesActiveWorkspace ? storedStatusSnapshots : {};
+  const servers = mcpStoreMatchesActiveWorkspace ? storedServers : EMPTY_MCP_SERVERS;
+  const statusSnapshots = mcpStoreMatchesActiveWorkspace
+    ? storedStatusSnapshots
+    : EMPTY_MCP_STATUS_SNAPSHOTS;
   const isConfigLoaded = useMcpStore((s) => s.isConfigLoaded);
   const ensureLoadedForWorkspace = useMcpStore((s) => s.ensureLoadedForWorkspace);
   const loadMcpFromUserDirectory = useMcpStore((s) => s.loadMcpFromUserDirectory);
@@ -654,12 +721,23 @@ export function McpSettingsSection({
     },
     [onEditorOpenChange],
   );
+  const canShowImageService =
+    isDesktop &&
+    !isWebRemoteControl &&
+    !remoteSessionId &&
+    !remoteTarget &&
+    !dataSyncSourceServerId &&
+    !isRemoteWorkspaceIdentity(activeWorkspaceIdentity ?? "");
   const serverStatusListKey = useMemo(
     () =>
-      [buildMcpServerStatusListKey(servers), buildPluginMcpServerStatusListKey(plugins)]
+      [
+        buildMcpServerStatusListKey(servers),
+        buildPluginMcpServerStatusListKey(plugins),
+        canShowImageService ? RUOYI_IMAGE_MCP_NAME : "",
+      ]
         .filter(Boolean)
         .join("|"),
-    [plugins, servers],
+    [canShowImageService, plugins, servers],
   );
   const statusListRefreshQueueRef = useRef<McpStatusListRefreshQueue | null>(null);
   if (!statusListRefreshQueueRef.current) {
@@ -1207,7 +1285,15 @@ export function McpSettingsSection({
     () => new Map(availablePlugins.map((plugin) => [plugin.id, plugin.listing])),
     [availablePlugins],
   );
-  const filteredMcpCount = filteredServers.length + pluginMcpServers.length;
+  const imageServiceTitle = intl.formatMessage({ id: "settings.mcp.imageService.title" });
+  const imageServiceSnapshot = statusSnapshots[RUOYI_IMAGE_MCP_NAME];
+  const imageSearch = query.trim().toLowerCase();
+  const showImageServiceGroup =
+    canShowImageService &&
+    (RUOYI_IMAGE_MCP_NAME.includes(imageSearch) ||
+      imageServiceTitle.toLowerCase().includes(imageSearch));
+  const filteredMcpCount =
+    filteredServers.length + pluginMcpServers.length + Number(showImageServiceGroup);
   const pluginMcpGroups = useMemo(
     () => groupPluginMcpServersByPlugin(pluginMcpServers),
     [pluginMcpServers],
@@ -1670,6 +1756,14 @@ export function McpSettingsSection({
             />
           </section>
         ))}
+        {showImageServiceGroup && (
+          <ImageServiceMcpGroup
+            snapshot={
+              imageServiceSnapshot?.transport === "in-process" ? imageServiceSnapshot : undefined
+            }
+            title={imageServiceTitle}
+          />
+        )}
       </div>
       <McpServersImportDialog
         // 对话框携带的是 mcpStore 的 currentProjectPath，只有它与当前 target

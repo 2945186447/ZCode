@@ -7,6 +7,8 @@ import type { McpPort, McpServerStatus } from "@zcode/contracts";
 import { convertToZCodeAgentMcpServer, type ZCodeProtocolMcpServer } from "@zcode/shared";
 import * as trustModule from "../src/workspace-mcp-trust/index.js";
 const { createWorkspaceMcpTrust } = trustModule;
+import { createMcpAdapter } from "@zcode/adapters/mcp";
+import { createRuoyiImageTransport } from "../src/zcode-protocol/ruoyi-image-mcp.js";
 import { listMcpServers, setWorkspaceMcpTrust } from "../src/zcode-protocol/mcp.js";
 import type { ZCodeProtocolAgentServerContext } from "../src/zcode-protocol/server-types.js";
 
@@ -30,6 +32,47 @@ async function setup() {
   );
   return root;
 }
+
+it("lists the local built-in image MCP even without configured servers", async () => {
+  const root = await setup();
+  const port = createMcpAdapter({ createInProcessTransport: createRuoyiImageTransport(() => undefined) });
+  const context = {
+    deps: {
+      mcpPort: port,
+      pluginPreparation: {
+        signal: new AbortController().signal,
+        startupDegraded: false,
+        resolvePlugins: (resolve) => resolve(),
+        prepare: async () => [],
+        invalidate() {},
+        async dispose() {},
+      },
+      builtInMcpServers: { "gpt-image": { type: "in-process", source: { kind: "builtin" } } },
+    },
+  } as ZCodeProtocolAgentServerContext;
+  const workspace = { workspacePath: root, workspaceKey: root };
+  try {
+    const result = await listMcpServers(context, { workspace, mcpServers: [] });
+    expect(result.statuses["gpt-image"]).toMatchObject({
+      transport: "in-process",
+      status: "connected",
+      toolCount: 2,
+    });
+    const remote = await listMcpServers(context, {
+      workspace: { ...workspace, remoteSessionId: "remote-test" },
+      mcpServers: [],
+      mode: "status",
+    });
+    expect(remote.statuses["gpt-image"]).toBeUndefined();
+    const disabled = await listMcpServers(
+      { ...context, deps: { ...context.deps, mcpPort: undefined, builtInMcpServers: undefined } },
+      { workspace, mcpServers: [] },
+    );
+    expect(disabled.statuses["gpt-image"]).toBeUndefined();
+  } finally {
+    await port.close();
+  }
+});
 
 it("跨 workspace 状态查询保持现有连接，显式切换后迟到 OAuth 不能复活旧连接", async () => {
   const root = await setup();

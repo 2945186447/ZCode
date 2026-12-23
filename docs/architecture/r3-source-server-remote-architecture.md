@@ -426,7 +426,10 @@ probe：status.json ready + Core PID 存活 ──► 复用端口 ──► 握
 - daemon 启动 owner 仍由 Server CLI 在 OS service 与 detached Supervisor 之间选择，不新增重试、状态缓存、启动锁或并行启动路径。同一 canonical server root 只有一个 Supervisor 和 Core，由现有 `server.lock` 保证：后到的 Supervisor 取锁失败就退出，不改 status。以前注册成功的 enabled unit 与 fallback 同时启动、两个 CLI 同时回退时，后到者取锁失败，结果与 WSL/Docker 的 fallback 相同。运行中的 Supervisor 失去锁时不再写 status，停止 Core 后结束，规则见 [R2](r2-server-cli-and-daemon.md)（2026-10-26）：锁文件不存在（server root 被删除或替换）以退出码 1 结束，由服务管理器或下一次 `serve --daemon` 拉起新实例；锁已换了 owner 以退出码 0 结束，新 owner 已在运行，服务管理器不重启。
 - `serve --daemon --json` 非零退出时，Adapter 必须优先解析 stdout 的结构化 `{ error, code?, retryable? }`，再把 stderr 作为补充诊断。Node warning、登录 banner 或 shell 噪音不得覆盖真实 CLI 错误。
 - Server CLI `--json` 的结果（成功或失败）是 stdout 中最后一个单行 JSON 对象；Adapter 读取结果时跳过其前后的纯文本行。部分 SSH 堡垒机会把远端 stderr 合并进 stdout，并在 stdout 结束后才投递，Node warning 因此可能排在结果行之后，不能把最后一个非空行当作结果。
-- Source Server bootstrap 可执行文件放在最终可执行根（`~/.zcode/server`）的临时 staging 内，不从常见 `noexec` 的 `/tmp` 执行；archive 临时文件仍须在成功、失败和取消后清理。
+- Source Server bootstrap 可执行文件放在最终可执行根的临时 staging 内，不从常见 `noexec` 的 `/tmp` 执行；archive 临时文件仍须在成功、失败和取消后清理。
+- 同一远端 OS 账号下，Desktop Host 的 `ZCODE_PRODUCT_DATA_DIR=.yzcode` 为 SSH、WSL、Docker 选择远端 `$HOME/.yzcode/server`；未选择 YZ 时沿用 `$HOME/.zcode/server`。不传本机 home 或数据基目录，不探测或接管另一产品的安装。探测（含 ready 状态）、上传/直下及清理、安装/更新、生命周期命令、token 和 stdio fallback 均使用同一个所选根。
+- 启动顺序：`Desktop Host → transport 所选根 → Server CLI canonical root → Supervisor → Core → Agent`。OS 用户服务和 detached 启动均使用同一个根，服务注册名、锁、安装身份与 ingress 均沿用现有 root-scoped 规则。标准 `.yzcode/server` 根确定 Core/Agent 的产品环境和共享凭据根（同一基目录下 `.yzcode/v2`），不依赖服务管理器继承启动 shell 的产品变量；非标准显式根保留原有隔离布局，未配置产品的独立 CLI 默认不变。该选择不改变工作区身份、Desktop 实时流或手机重放语义，也不自动迁移以前部署在 `.zcode` 的数据。
+- 验收：在同一账号存在两套安装的前提下，分别验证 probe/status、更新暂存、启动、token 和 stdio fallback 不串根；验证没有传入产品环境的服务入口仍会按 `.yzcode/server` 启动 YZ Core/Agent，并验证未选择 YZ 时使用原来的 `.zcode/server`。
 - 远端直下只把 curl/wget、tar 和 SHA-256 工具作为必需能力；awk/wc/date 等仅用于增强进度，缺失时降级为无速度进度而不是阻断下载。Desktop 下载后上传同样必须在上传前探测 tar，避免传完大 archive 才失败。
 - macOS 构建 POSIX archive 时必须显式禁用 bsdtar xattr/PAX metadata；仅设置 `COPYFILE_DISABLE=1` 不足以移除 `LIBARCHIVE.xattr.*`，否则 Linux 解压会按条目刷出数千行 unknown extended header 并掩盖真实错误。
 

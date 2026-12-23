@@ -7,12 +7,13 @@ export function useBotPrivateDeliveryRetry(botId: string, deliveryId: string) {
   const generation = useRef(0);
   const busy = useRef(false);
   useEffect(() => {
-    ++generation.current;
-    busy.current = false;
-    setState("idle");
-    return () => {
+    const invalidateRequests = () => {
       ++generation.current;
     };
+    invalidateRequests();
+    busy.current = false;
+    setState("idle");
+    return invalidateRequests;
   }, [botId, deliveryId]);
   const retry = useCallback(async () => {
     if (busy.current) return;

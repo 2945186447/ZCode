@@ -35,6 +35,7 @@ import type {
   McpListResourceTemplatesResult,
   McpListResourcesResult,
   McpPort,
+  McpServerConfig,
   McpReadResourceResult,
   McpServerStatus,
   McpToolCallResult,
@@ -239,6 +240,7 @@ export interface ZCodeAppOptions {
   /** MCP 启动策略，入口显式传入；缺省 blocking。交互入口传 background。 */
   mcpStartupPolicy?: McpStartupPolicy;
   /** 由宿主提供 per-app lease；产出的端口归 app 所有。 */
+  builtInMcpServers?: Record<string, McpServerConfig>;
   mcpPortFactory?: (input: { workingDirectory?: string }) => McpPort;
   permissionBroker?: PermissionBrokerPort;
   eventSink?: SessionEventSink;

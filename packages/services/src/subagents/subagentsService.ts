@@ -3,6 +3,9 @@ import { access, lstat, mkdir, readFile, readdir, rm, writeFile } from "node:fs/
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import {
   BUILT_IN_MODEL_DEFAULTS_REVISION,
+  createBuiltInImageAgentProfile,
+  IMAGE_SUBAGENT_NAME,
+  isRemoteWorkspaceIdentity,
   createAgentStateId,
   createPluginAgentStateId,
   parseBuiltInModelInheritParent,
@@ -83,6 +86,7 @@ interface InstalledPluginRecord {
 
 interface SubagentsServiceOptions extends SubagentStorageOptions {
   isDesktopRuntime?: boolean;
+  builtInImageAgentEnabled?: boolean;
 }
 
 interface PluginAgentDiscovery {
@@ -90,9 +94,11 @@ interface PluginAgentDiscovery {
   runtimeAgents: AgentSummary[];
 }
 
-const BUILT_IN_AGENT_NAMES = new Set(["general-purpose", "Explore"]);
+const BUILT_IN_AGENT_NAMES = new Set(["general-purpose", "Explore", "image-gen"]);
 /** 保留名比较用：落盘文件名会转小写，所以任何大小写写法都算同一个保留名。 */
-const BUILT_IN_AGENT_NAMES_LOWERCASE = new Set([...BUILT_IN_AGENT_NAMES].map((n) => n.toLowerCase()));
+const BUILT_IN_AGENT_NAMES_LOWERCASE = new Set(
+  [...BUILT_IN_AGENT_NAMES].map((n) => n.toLowerCase()),
+);
 const PLUGIN_MANIFEST_PATHS = [
   join(".zcode-plugin", "plugin.json"),
   join(".claude-plugin", "plugin.json"),
@@ -651,17 +657,46 @@ export function createSubagentsService(options?: SubagentsServiceOptions): ISuba
           });
       }
       const state = await readAgentStateFile(storageOptions);
-      const builtInAgents = createBuiltInAgents(
-        state.builtInModelSelectionOverrides,
-        state.builtInModelInheritParent,
+      const builtInAgents = createBuiltInAgents(state.builtInModelSelectionOverrides, []);
+      const imageAgentEnabled =
+        options?.builtInImageAgentEnabled === true &&
+        !isRemoteWorkspaceIdentity(params.workspaceIdentity ?? "");
+      if (imageAgentEnabled) {
+        const profile = createBuiltInImageAgentProfile({
+          modelSelection: state.builtInModelSelectionOverrides[IMAGE_SUBAGENT_NAME],
+          inheritParentModel: state.builtInModelInheritParent.includes(IMAGE_SUBAGENT_NAME),
+        });
+        builtInAgents.push({
+          name: profile.name,
+          description: profile.description,
+          color: profile.color,
+          injectAgentsMd: profile.injectAgentsMd,
+          inheritParentModel: profile.inheritParentModel,
+          mcpServers: ["gpt-image"],
+          id: createAgentStateId({ name: profile.name, scope: "built-in", source: "built-in" }),
+          path: `built-in:${profile.name}`,
+          scope: "built-in",
+          source: "built-in",
+          enabled: true,
+          readOnly: true,
+          tools: [...(profile.tools ?? [])],
+          systemPrompt: profile.systemPrompt,
+        });
+      }
+      const fileAgents = (
+        await discoverFileAgents({
+          diagnostics,
+          includeUserAgents: capability.userScopeAvailable,
+          includeWorkspaceAgents: mode === "allRuntimeScopes",
+          storageOptions,
+          workspacePath: params.workspacePath,
+        })
+      ).filter(
+        (agent) =>
+          !imageAgentEnabled ||
+          (agent.name.toLowerCase() !== IMAGE_SUBAGENT_NAME &&
+            agent.name.toLowerCase() !== "gpt-image"),
       );
-      const fileAgents = await discoverFileAgents({
-        diagnostics,
-        includeUserAgents: capability.userScopeAvailable,
-        includeWorkspaceAgents: mode === "allRuntimeScopes",
-        storageOptions,
-        workspacePath: params.workspacePath,
-      });
       const sortedUserAgents = fileAgents
         .filter((agent) => agent.scope === "user")
         .sort((left, right) => left.name.localeCompare(right.name));
@@ -722,14 +757,12 @@ export function createSubagentsService(options?: SubagentsServiceOptions): ISuba
           ...state.builtInModelSelectionOverrides,
         };
         const modelSelection = normalizeSubagentModelSelection(params.modelSelection);
-        // 三种状态一次写入：具体模型、跟随主模型、默认（两者都清），覆盖与继承列表互斥。
         const inherit = new Set(state.builtInModelInheritParent);
         inherit.delete(params.agentName);
         if (modelSelection) {
           builtInModelSelectionOverrides[params.agentName] = modelSelection;
         } else {
           delete builtInModelSelectionOverrides[params.agentName];
-          if (params.inheritParentModel) inherit.add(params.agentName);
         }
         await writeAgentStateFile(
           {
@@ -771,7 +804,7 @@ export function createSubagentsService(options?: SubagentsServiceOptions): ISuba
 
     async createAgent(params: AgentCreateParams): Promise<{ agent: AgentSummary }> {
       validateUserAgentConfig(params.config);
-      assertNotBuiltInName(params.config.name);
+      assertNotBuiltInName(params.config.name, options?.builtInImageAgentEnabled === true);
 
       const scope = params.scope ?? "user";
       const agentDir =
@@ -793,7 +826,7 @@ export function createSubagentsService(options?: SubagentsServiceOptions): ISuba
 
     async updateAgent(params: AgentUpdateParams): Promise<{ agent: AgentSummary }> {
       validateUserAgentConfig(params.config);
-      assertNotBuiltInName(params.config.name);
+      assertNotBuiltInName(params.config.name, options?.builtInImageAgentEnabled === true);
 
       const scope = params.scope ?? "user";
       const agentDir =
@@ -857,12 +890,16 @@ function validateUserAgentConfig(config: SubAgentConfig): void {
   }
 }
 
-function assertNotBuiltInName(name: string): void {
+function assertNotBuiltInName(name: string, reserveImageAgent: boolean): void {
   // 落盘文件名是 name.trim().toLowerCase()（见 createAgent / updateAgent 的 filePath），运行时调用标识也跟着它走。
   // 旧实现只做大小写敏感比较，于是 "explore" / "General-Purpose" / "EXPLORE" 能绕过保留名校验，
   // 写出 explore.md / general-purpose.md，与内置子智能体撞标识。比较时两边都转小写。
   const trimmed = name.trim();
-  if (BUILT_IN_AGENT_NAMES_LOWERCASE.has(trimmed.toLowerCase())) {
+  const normalized = trimmed.toLowerCase();
+  if (
+    BUILT_IN_AGENT_NAMES_LOWERCASE.has(normalized) ||
+    (reserveImageAgent && normalized === IMAGE_SUBAGENT_NAME)
+  ) {
     throw new Error(`Agent name "${trimmed}" is reserved by a built-in agent`);
   }
 }

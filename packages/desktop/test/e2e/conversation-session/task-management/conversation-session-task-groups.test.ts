@@ -280,7 +280,14 @@ describe("任务分组独立视图", () => {
     await dropTarget.waitForDisplayed();
     const targetGroupId = await dropTarget.getAttribute("data-task-group-id");
     await waitForGroupedLayout();
+    const titleSelector = '[data-task-title-copy="original"]';
+    const taskTitle = await $(selector).$(titleSelector).getText();
     await startProjectPointerDrag(selector);
+    const overlay = $(".cursor-grabbing.pointer-events-none");
+    await expect(overlay).toBeDisplayed();
+    await expect(overlay.$(titleSelector)).toHaveText(taskTitle);
+    await expect(overlay).not.toHaveAttribute("role");
+    await expect(overlay.$("button")).not.toBeExisting();
     const dropPoint = await browser.execute(() => {
       const rect = document
         .querySelector(

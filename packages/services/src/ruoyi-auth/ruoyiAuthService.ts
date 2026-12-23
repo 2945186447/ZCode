@@ -1,3 +1,4 @@
+import { Emitter } from "@zcode/rpc";
 import { z } from "zod";
 import { createServiceLogger } from "#src/logger/serviceLogger.js";
 import type { ICredentialService } from "#src/credential/credential.js";
@@ -7,8 +8,13 @@ import type {
   RuoyiLoginResult,
   RuoyiSessionResult,
 } from "./ruoyiAuth.js";
-import type { RuoyiGatewayConfigService } from "./ruoyiGatewayConfigService.js";
-import type { RuoyiGatewayConfigSnapshot } from "./ruoyiGatewayConfigService.js";
+import {
+  RuoyiGatewaySessionExpiredError,
+  type RuoyiGatewayConfigService,
+  type RuoyiGatewayConfigSync,
+} from "./ruoyiGatewayConfigService.js";
+import { RuoyiGatewayImageError, type RuoyiGatewayImageInput } from "./ruoyiGatewayImages.js";
+
 const log = createServiceLogger("ruoyi-auth");
 const tokenKey = "ruoyi:access_token";
 const loginResponseSchema = z.object({
@@ -24,9 +30,15 @@ export function createRuoyiAuthService(options: {
   baseUrl: string;
   credentialService: Pick<ICredentialService, "load" | "save" | "delete">;
   gatewayConfigService?: RuoyiGatewayConfigService;
-  gatewayConfigSync?: (snapshot: RuoyiGatewayConfigSnapshot) => Promise<void>;
+  gatewayConfigSync?: RuoyiGatewayConfigSync;
   gatewayConfigClear?: () => Promise<void>;
-}): IRuoyiAuthService {
+  requireGatewaySync?: boolean;
+}): IRuoyiAuthService & {
+  runGatewayImage(input: RuoyiGatewayImageInput): Promise<{
+    result: { modelId: string; outputPath: string };
+    assertCurrent(): void;
+  }>;
+} {
   const baseUrl = options.baseUrl.trim().replace(/\/+$/u, "");
   // 同一 Host 内串行处理会话读写，旧恢复请求不能清掉随后登录保存的新 token。
   let pending: Promise<unknown> = Promise.resolve();
@@ -69,158 +81,233 @@ export function createRuoyiAuthService(options: {
       return { status: "unavailable" };
     }
   }
-  const service: IRuoyiAuthService = {
-    async restoreSession() {
-      const token = await options.credentialService.load(tokenKey);
-      if (!token) return { status: "anonymous" };
-      const result = await checkSession(token);
-      if (result.status === "failed") {
+  const sessionInvalidated = new Emitter<void>();
+
+  async function clearGateway(): Promise<void> {
+    options.gatewayConfigService?.revoke();
+    try {
+      await options.gatewayConfigClear?.();
+    } finally {
+      // Provider 存储故障不能让已撤销的网关凭据留在凭据库中。
+      await options.gatewayConfigService?.clear();
+    }
+  }
+
+  async function clearExpiredSession(notify = true): Promise<void> {
+    options.gatewayConfigService?.revoke();
+    try {
+      try {
         await options.credentialService.delete(tokenKey);
-        return { status: "anonymous" };
+      } finally {
+        await clearGateway();
       }
-      return result;
-    },
-    async login(input: RuoyiLoginInput): Promise<RuoyiLoginResult> {
-      if (!baseUrl) return { ok: false, message: "Login service is not configured" };
-      const username = input.username.trim();
-      if (!username || !input.password)
-        return { ok: false, message: "Username and password are required" };
-      let response: Response;
+    } finally {
+      if (notify) sessionInvalidated.fire();
+    }
+  }
+
+  async function refreshGatewayConfig(token: string) {
+    const gateway = options.gatewayConfigService;
+    if (!gateway) throw new Error("RuoYi gateway config is not configured");
+    try {
+      return await gateway.refresh(token);
+    } catch (error) {
+      if (error instanceof RuoyiGatewaySessionExpiredError) await clearExpiredSession();
+      throw error;
+    }
+  }
+
+  async function syncGatewayConfig(token: string): Promise<void> {
+    const gateway = options.gatewayConfigService;
+    if (!gateway || !options.gatewayConfigSync) return;
+    try {
+      const snapshot = await refreshGatewayConfig(token);
+      await options.gatewayConfigSync(snapshot, gateway.keyForSnapshot(snapshot));
+    } catch (error) {
+      if (error instanceof RuoyiGatewaySessionExpiredError || options.requireGatewaySync)
+        throw error;
+      log.warn(undefined, "RuoYi gateway config sync failed");
+    }
+  }
+
+  async function restoreSession(): Promise<RuoyiSessionResult> {
+    const token = await options.credentialService.load(tokenKey);
+    if (!token) {
+      await clearGateway();
+      return { status: "anonymous" };
+    }
+    const result = await checkSession(token);
+    if (result.status === "failed") {
+      await clearExpiredSession();
+      return { status: "anonymous" };
+    }
+    if (result.status === "authenticated") {
       try {
-        response = await options.fetchImpl(`${baseUrl}/login`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            username,
-            password: input.password,
-            code: "",
-            uuid: "",
-          }),
-          redirect: "error",
-          credentials: "omit",
-          signal: AbortSignal.timeout(15_000),
-        });
+        await syncGatewayConfig(token);
       } catch (error) {
-        log.warn(undefined, "RuoYi login request failed", {
-          error: error instanceof Error ? error.message : "unknown",
-        });
-        return { ok: false, message: "Unable to reach the login service" };
+        if (error instanceof RuoyiGatewaySessionExpiredError) return { status: "anonymous" };
+        log.warn(undefined, "RuoYi gateway config sync failed during session restore");
+        return { status: "unavailable" };
       }
+    }
+    return result;
+  }
 
-      let payload: unknown;
-      try {
-        payload = await response.json();
-      } catch {
-        return {
-          ok: false,
-          message: "Login service returned an invalid response",
-        };
-      }
-      const parsed = loginResponseSchema.safeParse(payload);
-      if (!parsed.success)
-        return {
-          ok: false,
-          message: "Login service returned an invalid response",
-        };
-      if (!response.ok || parsed.data.code !== 200 || !parsed.data.token?.trim()) {
-        return {
-          ok: false,
-          message: parsed.data.msg?.trim() || "Login failed",
-        };
-      }
+  async function login(input: RuoyiLoginInput): Promise<RuoyiLoginResult> {
+    if (!baseUrl) return { ok: false, message: "Login service is not configured" };
+    const username = input.username.trim();
+    if (!username || !input.password)
+      return { ok: false, message: "Username and password are required" };
+    let response: Response;
+    try {
+      response = await options.fetchImpl(`${baseUrl}/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          username,
+          password: input.password,
+          code: "",
+          uuid: "",
+        }),
+        redirect: "error",
+        credentials: "omit",
+        signal: AbortSignal.timeout(15_000),
+      });
+    } catch (error) {
+      log.warn(undefined, "RuoYi login request failed", {
+        error: error instanceof Error ? error.message : "unknown",
+      });
+      return { ok: false, message: "Unable to reach the login service" };
+    }
 
-      const token = parsed.data.token.trim();
-      const session = await checkSession(token);
-      if (session.status === "failed") {
+    let payload: unknown;
+    try {
+      payload = await response.json();
+    } catch {
+      return {
+        ok: false,
+        message: "Login service returned an invalid response",
+      };
+    }
+    const parsed = loginResponseSchema.safeParse(payload);
+    if (!parsed.success)
+      return {
+        ok: false,
+        message: "Login service returned an invalid response",
+      };
+    if (!response.ok || parsed.data.code !== 200 || !parsed.data.token?.trim()) {
+      return {
+        ok: false,
+        message: parsed.data.msg?.trim() || "Login failed",
+      };
+    }
+
+    const token = parsed.data.token.trim();
+    const session = await checkSession(token);
+    if (session.status === "failed") {
+      return { ok: false, message: "Login session is no longer valid. Sign in again." };
+    }
+    if (session.status !== "authenticated") {
+      return { ok: false, message: "Unable to verify the RuoYi session" };
+    }
+    const { displayName } = session;
+    try {
+      await clearExpiredSession(false);
+      await options.credentialService.save(tokenKey, token);
+    } catch (error) {
+      log.error(undefined, "RuoYi token could not be saved", {
+        error: error instanceof Error ? error.message : "unknown",
+      });
+      return {
+        ok: false,
+        message: "Login succeeded, but the session could not be saved securely",
+      };
+    }
+    try {
+      await syncGatewayConfig(token);
+    } catch (error) {
+      if (error instanceof RuoyiGatewaySessionExpiredError) {
         return { ok: false, message: "Login session is no longer valid. Sign in again." };
       }
-      let displayName = username;
-      if (session.status === "authenticated") {
-        displayName = session.displayName;
-      } else {
-        log.warn(undefined, "RuoYi login succeeded but profile refresh is unavailable");
-      }
-      try {
-        await options.credentialService.save(tokenKey, token);
-      } catch (error) {
-        log.error(undefined, "RuoYi token could not be saved", {
-          error: error instanceof Error ? error.message : "unknown",
-        });
-        return {
-          ok: false,
-          message: "Login succeeded, but the session could not be saved securely",
-        };
-      }
-      return {
-        ok: true,
-        displayName,
-      };
-    },
-    async logout() {
-      const token = await options.credentialService.load(tokenKey);
-      if (!token) return;
-      try {
-        await options.fetchImpl(`${baseUrl}/logout`, {
+      log.warn(undefined, "RuoYi gateway configuration could not be synchronized");
+      return { ok: false, message: "Unable to load the RuoYi gateway configuration. Try again." };
+    }
+    return { ok: true, displayName };
+  }
+
+  async function logout(): Promise<void> {
+    options.gatewayConfigService?.revoke();
+    const token = await options.credentialService.load(tokenKey);
+    await clearExpiredSession();
+    if (token && baseUrl) {
+      // 本地已通知 Root；服务端退出仍排在下次登录前，避免服务端复用 token 时撤销新会话。
+      await options
+        .fetchImpl(`${baseUrl}/logout`, {
           method: "POST",
           headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
           redirect: "error",
           credentials: "omit",
           signal: AbortSignal.timeout(15_000),
-        });
-      } catch (error) {
-        log.warn(undefined, "RuoYi logout request failed", {
-          error: error instanceof Error ? error.message : "unknown",
-        });
-      } finally {
-        await options.credentialService.delete(tokenKey);
-      }
-    },
-    async hasSession() {
-      return Boolean(await options.credentialService.load(tokenKey));
-    },
-    async refreshGatewayConfig() {
-      if (!options.gatewayConfigService) throw new Error("RuoYi gateway config is not configured");
-      return options.gatewayConfigService.refresh();
-    },
-  };
+        })
+        .catch(() => log.warn(undefined, "RuoYi logout request failed"));
+    }
+  }
+
   return {
-    async login(input) {
-      const result = await service.login(input);
-      if (result.ok && options.gatewayConfigService && options.gatewayConfigSync) {
-        try {
-          await options.gatewayConfigSync(await options.gatewayConfigService.refresh());
-        } catch (error) {
-          log.warn(undefined, "RuoYi gateway config sync after login failed", {
-            errorName: error instanceof Error ? error.name : "unknown",
-            errorMessage: error instanceof Error ? error.message : "unknown",
-          });
+    onDidInvalidateSession: sessionInvalidated.event,
+    login: (input) => serialize(() => login(input)),
+    logout: () => serialize(logout),
+    restoreSession: () => serialize(restoreSession),
+    hasSession: () =>
+      serialize(async () => Boolean(await options.credentialService.load(tokenKey))),
+    refreshGatewayConfig: () =>
+      serialize(async () => {
+        const token = await options.credentialService.load(tokenKey);
+        if (token) return refreshGatewayConfig(token);
+        await clearExpiredSession();
+        return { available: false, reason: "KEY_UNAVAILABLE", models: [] };
+      }),
+    async runGatewayImage(input) {
+      // 只串行校验和租约获取；网关长请求不能阻塞退出、替换或失效处理。
+      const lease = await serialize(async () => {
+        input.assertOwner();
+        const gateway = options.gatewayConfigService;
+        if (!gateway) throw new RuoyiGatewayImageError("RuoYi image gateway is unavailable");
+        const token = await options.credentialService.load(tokenKey);
+        if (!token) {
+          gateway.revoke();
+          throw new RuoyiGatewayImageError("Sign in to RuoYi before using the image gateway");
         }
-      }
-      return result;
-    },
-    async logout() {
-      await service.logout();
-      await options.gatewayConfigClear?.();
-    },
-    async restoreSession() {
-      const result = await service.restoreSession();
-      if (
-        result.status === "authenticated" &&
-        options.gatewayConfigService &&
-        options.gatewayConfigSync
-      ) {
-        try {
-          await options.gatewayConfigSync(await options.gatewayConfigService.refresh());
-        } catch (error) {
-          log.warn(undefined, "RuoYi gateway config sync after restore failed", {
-            errorName: error instanceof Error ? error.name : "unknown",
-            errorMessage: error instanceof Error ? error.message : "unknown",
-          });
+        const session = await checkSession(token);
+        if (session.status === "failed") {
+          await clearExpiredSession();
+          throw new RuoyiGatewayImageError("RuoYi session expired; sign in again");
         }
-      }
-      return result;
+        if (session.status !== "authenticated") {
+          throw new RuoyiGatewayImageError("Unable to verify the RuoYi session");
+        }
+        input.assertOwner();
+        const existing = gateway.acquireImageLease(token);
+        if (existing) return existing;
+        try {
+          await refreshGatewayConfig(token);
+        } catch (error) {
+          if (error instanceof RuoyiGatewaySessionExpiredError) {
+            throw new RuoyiGatewayImageError("RuoYi session expired; sign in again");
+          }
+          throw new RuoyiGatewayImageError("Unable to load the RuoYi gateway configuration");
+        }
+        const refreshed = gateway.acquireImageLease(token);
+        if (!refreshed) throw new RuoyiGatewayImageError("RuoYi image gateway is unavailable");
+        return refreshed;
+      });
+      return {
+        result: await lease.execute(input),
+        assertCurrent: () => {
+          input.assertOwner();
+          lease.assertCurrent();
+        },
+      };
     },
-    hasSession: () => serialize(() => service.hasSession()),
-    refreshGatewayConfig: () => serialize(() => service.refreshGatewayConfig()),
   };
 }

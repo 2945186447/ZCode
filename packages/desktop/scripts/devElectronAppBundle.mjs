@@ -3,9 +3,11 @@ import { dirname, posix } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
+import { resolveDesktopProductIdentity } from "./desktop-product-identity.mjs";
+
 export const DEV_ELECTRON_PROTOCOL_SCHEME = "zcode";
-export const DEV_ELECTRON_APP_NAME = "ZCode Dev";
-export const DEV_ELECTRON_APP_BUNDLE_ID = "dev.zcode.app.development";
+export const DEV_ELECTRON_APP_NAME = resolveDesktopProductIdentity().productName;
+export const DEV_ELECTRON_APP_BUNDLE_ID = resolveDesktopProductIdentity().appId;
 // 副本布局版本，见 prepareDevElectronAppBundle 中的指纹说明。
 export const DEV_ELECTRON_BUNDLE_FORMAT = 3;
 const execFileAsync = promisify(execFile);

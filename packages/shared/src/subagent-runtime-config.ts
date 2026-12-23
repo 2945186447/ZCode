@@ -10,9 +10,10 @@ export const subagentRuntimeStateSchema = z
       .object({
         Explore: modelSelectionSchema.optional(),
         "general-purpose": modelSelectionSchema.optional(),
+        "image-gen": modelSelectionSchema.optional(),
       })
       .strict(),
-    builtInModelInheritParent: z.array(z.enum(["general-purpose", "Explore"])),
+    builtInModelInheritParent: z.array(z.enum(["general-purpose", "Explore", "image-gen"])),
     pluginAgentModelSelectionOverrides: z.record(z.string(), modelSelectionSchema),
   })
   .strict();

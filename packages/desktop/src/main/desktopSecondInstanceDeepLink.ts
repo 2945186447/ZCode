@@ -10,8 +10,8 @@ import {
 interface SecondInstanceWorkspaceDeps {
   additionalData: unknown;
   argv: readonly string[];
-  forceUpdateBlocked: boolean;
-  focusForceUpdateGateWindow: () => void;
+  forceUpdateBlocked?: boolean;
+  focusForceUpdateGateWindow?: () => void;
   handleDeepLink: (
     url: string,
     options: {
@@ -49,7 +49,7 @@ export function handleSecondInstanceWorkspaceRequest(deps: SecondInstanceWorkspa
         deps.logger.warn(
           "[force-update] 已忽略强制升级期间的 second-instance workspace deep link 请求",
         );
-        deps.focusForceUpdateGateWindow();
+        deps.focusForceUpdateGateWindow?.();
       },
     })
   ) {
@@ -61,7 +61,7 @@ export function handleSecondInstanceWorkspaceRequest(deps: SecondInstanceWorkspa
     extractOpenWorkspacePathFromArgs(deps.argv);
   if (openWorkspacePath && deps.forceUpdateBlocked) {
     deps.logger.warn("[force-update] 已忽略强制升级期间的 second-instance workspace 请求");
-    deps.focusForceUpdateGateWindow();
+    deps.focusForceUpdateGateWindow?.();
     return true;
   }
   return Boolean(

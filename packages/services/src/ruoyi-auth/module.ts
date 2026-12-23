@@ -4,7 +4,7 @@
  */
 export const ruoyiAuthModule = {
   id: "ruoyi-auth",
-  requires: ["services", "shared"],
+  requires: ["rpc", "services", "shared"],
   provides: ["ruoyi-auth"],
   publicEntrypoints: ["contract.ts", "node.ts"],
 } as const;

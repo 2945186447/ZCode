@@ -1,7 +1,6 @@
 @echo off
 setlocal DisableDelayedExpansion
 pushd "%~dp0" || exit /b 1
-set "YZ_BRAND_BUILD=1"
 set "ZCODE_ENV=production"
 set "NODE_ENV=production"
 set "ZCODE_PREVIEW_IDENTITY=0"

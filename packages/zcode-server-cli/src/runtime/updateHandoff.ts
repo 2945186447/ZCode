@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { createServiceLogger } from "@zcode/services/node";
 import { runtimeIdentitySchema, type ReleaseManifest, type RuntimeIdentity } from "../contracts.js";
 import { requestControl } from "../ipc/controlClient.js";
-import type { ServerLayout } from "./paths.js";
+import { createServerRuntimeEnv, type ServerLayout } from "./paths.js";
 import { ReleaseManager } from "./releaseManager.js";
 import { stopSupervisorAndWait } from "./shutdownWait.js";
 import type { UpdateDaemonHandoff } from "./updateCommand.js";
@@ -40,11 +40,7 @@ async function runDaemonLauncher(
     runtimeNode,
     [serverCli, "serve", "--daemon", "--server-root", layout.serverRoot, "--json"],
     {
-      env: {
-        ...process.env,
-        ZCODE_DATA_BASE_DIR: layout.dataBaseDir,
-        ZCODE_SERVER_ROOT: layout.serverRoot,
-      },
+      env: createServerRuntimeEnv(layout),
       stdio: ["ignore", "pipe", "pipe"],
     },
   );

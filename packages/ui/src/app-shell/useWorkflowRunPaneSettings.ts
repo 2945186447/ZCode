@@ -64,28 +64,36 @@ export function useWorkflowRunPaneSettings({
     if (!configurable) setOpen(false);
   }, [configurable, setOpen]);
   const sessionModel = useMemo(() => workflowSessionModelOf(sessionConfig), [sessionConfig]);
+  const {
+    workspacePath,
+    workspaceIdentity,
+    remoteSessionId,
+    parentSessionId,
+    runId,
+    workflowName,
+  } = tab;
   const host = useMemo<WorkflowRunSettingsHost>(
     () => ({
-      ...workflowRunTabScope(tab),
+      ...workflowRunTabScope({ workspacePath, workspaceIdentity, remoteSessionId }),
       ...(sessionModel === undefined ? {} : { sessionModel }),
       // 与 Stop / Resume 同类：不携 baseRevision，workId ≡ runId。
       apply: (change) =>
         sendCommand(
           createCommandEnvelope({
             type: "amendWorkflowRunSettings",
-            payload: { workId: tab.runId, ...change },
-            sessionId: tab.parentSessionId,
+            payload: { workId: runId, ...change },
+            sessionId: parentSessionId,
           }),
         ),
     }),
     [
       sendCommand,
       sessionModel,
-      tab.parentSessionId,
-      tab.remoteSessionId,
-      tab.runId,
-      tab.workspaceIdentity,
-      tab.workspacePath,
+      parentSessionId,
+      remoteSessionId,
+      runId,
+      workspaceIdentity,
+      workspacePath,
     ],
   );
 
@@ -105,23 +113,23 @@ export function useWorkflowRunPaneSettings({
     if (follow === undefined || !successorArrived) return;
     setFollow(undefined);
     onOpenWorkflowRun?.({
-      ...workflowRunTabScope(tab),
-      parentSessionId: tab.parentSessionId,
+      ...workflowRunTabScope({ workspacePath, workspaceIdentity, remoteSessionId }),
+      parentSessionId,
       toolCallId: follow.toolCallId,
       runId: follow.runId,
-      ...(tab.workflowName ? { workflowName: tab.workflowName } : {}),
-      replaceRunId: tab.runId,
+      ...(workflowName ? { workflowName } : {}),
+      replaceRunId: runId,
     });
   }, [
     follow,
     onOpenWorkflowRun,
     successorArrived,
-    tab.parentSessionId,
-    tab.remoteSessionId,
-    tab.runId,
-    tab.workflowName,
-    tab.workspaceIdentity,
-    tab.workspacePath,
+    parentSessionId,
+    remoteSessionId,
+    runId,
+    workflowName,
+    workspaceIdentity,
+    workspacePath,
   ]);
 
   return {

@@ -1,5 +1,7 @@
+import { isAbsolute } from "node:path";
 import { createWorkspaceMcpTrust } from "../workspace-mcp-trust/index.js";
 import {
+  isRemoteWorkspaceIdentity,
   zcodeWorkspaceMcpTrustParamsSchema,
   type ZCodeWorkspaceMcpTrustResult,
 } from "@zcode/shared";
@@ -70,6 +72,14 @@ export async function listMcpServers(
   });
   const explicitMcpServersProvided = params.mcpServers !== undefined;
   const explicitRuntimeMcp = protocolMcpServersToRuntimeMcpConfig(params.mcpServers);
+  const { remoteSessionId, workspaceIdentity } = params.workspace;
+  const builtInMcpServers =
+    !remoteSessionId &&
+    !isRemoteWorkspaceIdentity(workspaceIdentity ?? "") &&
+    isAbsolute(workingDirectory) &&
+    !/^[/\\]{2}/u.test(workingDirectory)
+      ? context.deps.builtInMcpServers
+      : undefined;
   const configuredMcpServers = {
     ...pluginOutcome.mcpServers,
     // 设置页的本地 MCP 列表由 desktop main 解析 `.zcode` / `.agents` fallback，
@@ -78,6 +88,7 @@ export async function listMcpServers(
     ...(explicitMcpServersProvided
       ? (explicitRuntimeMcp?.servers ?? {})
       : configResult.config.mcp.servers),
+    ...builtInMcpServers,
   };
   const trustedOfficialCuaServerNames = resolveTrustedOfficialCuaServerNames(
     configuredMcpServers,
@@ -91,10 +102,11 @@ export async function listMcpServers(
   const reviews = await authority.inspect();
   const untrustedProjectMcpServers = new Set(
     Object.entries(reviews)
-      .filter(([, review]) => !review.trusted)
+      .filter(([name, review]) => !review.trusted && !builtInMcpServers?.[name])
       .map(([name]) => name),
   );
   for (const [name, config] of Object.entries(configuredMcpServers)) {
+    if (config.type === "in-process") continue;
     if (!config.source && configResult.sources.mcp.serverSources[name] === "project") {
       configuredMcpServers[name] = { ...config, source: { kind: "workspace" } };
     } else if (!config.source && configResult.sources.mcp.serverSources[name] === "user") {
@@ -102,6 +114,11 @@ export async function listMcpServers(
     }
   }
   const withReviews = async (statuses: Record<string, McpServerStatus>) => {
+    for (const name of Object.keys(context.deps.builtInMcpServers ?? {})) {
+      if (!builtInMcpServers?.[name] && statuses[name]?.transport === "in-process") {
+        delete statuses[name];
+      }
+    }
     for (const [name, review] of Object.entries(await authority.inspect())) {
       const config = configuredMcpServers[name];
       if (

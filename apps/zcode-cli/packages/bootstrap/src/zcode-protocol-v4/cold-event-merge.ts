@@ -223,7 +223,7 @@ function stringArrayField(payload: unknown, key: string): string[] {
 function memoryAuthorityTurnIds(
   events: readonly SessionEvent[],
   messages: readonly MessageWithParts[],
-): { ambiguousLegacyStarts: SessionEvent[]; turnIds: Set<string> } {
+): { ambiguousLegacyStarts: SessionEvent[]; durableTurnIds: Set<string>; turnIds: Set<string> } {
   const started = new Map<string, SessionEvent>();
   const terminal = new Set<string>();
   for (const event of events) {
@@ -256,7 +256,13 @@ function memoryAuthorityTurnIds(
       if (messageId === null) ambiguousLegacyStarts.push(start);
     }
   }
-  return { ambiguousLegacyStarts, turnIds: authority };
+
+  const durableTurnIds = new Set(persistedTurnIds);
+  for (const [turnId, start] of started) {
+    const messageId = stringField(start.payload, "messageId");
+    if (messageId && persistedMessageIds.has(messageId)) durableTurnIds.add(turnId);
+  }
+  return { ambiguousLegacyStarts, durableTurnIds, turnIds: authority };
 }
 
 function resumedSubagentLifecycleEventIndexes(events: readonly SessionEvent[]): Set<number> {
@@ -360,22 +366,52 @@ function queueStateEventIndexes(events: readonly SessionEvent[]): Set<number> {
 function setupModelEventIndexes(
   events: readonly SessionEvent[],
   authorityTurnIds: ReadonlySet<string>,
-  messages: readonly MessageWithParts[],
+  durableTurnIds: ReadonlySet<string>,
 ): Set<number> {
   const keep = new Set<number>();
+  const incompleteTurnModelIndexes = new Set<number>();
   let latestModelSelected: number | null = null;
+  let latestDurableTurnTerminal = -1;
+  let activeTurnIsDurable = false;
   events.forEach((event, index) => {
     if (event.type === SessionEventType.ModelSelected) latestModelSelected = index;
     if (
       event.type === SessionEventType.TurnStarted &&
       event.turnId &&
-      authorityTurnIds.has(String(event.turnId)) &&
-      latestModelSelected !== null
+      authorityTurnIds.has(String(event.turnId))
     ) {
-      keep.add(latestModelSelected);
+      activeTurnIsDurable = durableTurnIds.has(String(event.turnId));
+      if (latestModelSelected !== null && !activeTurnIsDurable) {
+        incompleteTurnModelIndexes.add(latestModelSelected);
+      }
+    }
+    if (
+      (event.type === SessionEventType.TurnComplete || event.type === SessionEventType.TurnError) &&
+      event.turnId &&
+      durableTurnIds.has(String(event.turnId))
+    ) {
+      latestDurableTurnTerminal = index;
+      activeTurnIsDurable = false;
+    }
+    if (event.type === SessionEventType.ModelSelected && activeTurnIsDurable) {
+      latestDurableTurnTerminal = index;
     }
   });
-  if (messages.length === 0 && latestModelSelected !== null) keep.add(latestModelSelected);
+  let latestIncompleteModelSelected: number | null = null;
+  for (const index of incompleteTurnModelIndexes) {
+    const modelEvent = events[index];
+    const turnId = modelEvent?.turnId ? String(modelEvent.turnId) : undefined;
+    if (!turnId || !durableTurnIds.has(turnId)) latestIncompleteModelSelected = index;
+  }
+  if (latestIncompleteModelSelected !== null) keep.add(latestIncompleteModelSelected);
+  // 持久化轮次终态之后的选模是当前草稿意图；完成历史轮的选模由 transcript 恢复。
+  if (
+    latestModelSelected !== null &&
+    latestModelSelected > latestDurableTurnTerminal &&
+    !incompleteTurnModelIndexes.has(latestModelSelected)
+  ) {
+    keep.add(latestModelSelected);
+  }
   return keep;
 }
 
@@ -671,11 +707,10 @@ export function mergeColdConversationEvents(input: MergeInput): ColdEventMergeRe
   const diagnostics = new Map<ColdEventMergeDiagnostic["code"], ColdEventMergeDiagnostic>();
   const hasPersistedTargetAuthority = Object.prototype.hasOwnProperty.call(input, "target");
   const authorityTurns = memoryAuthorityTurnIds(input.memoryEvents, input.messages);
-  const authorityTurnIds = authorityTurns.turnIds;
+  const { turnIds: authorityTurnIds, durableTurnIds: durableRuntimeTurnIds } = authorityTurns;
   for (const event of authorityTurns.ambiguousLegacyStarts) {
     // 旧 TurnStarted 既没有 messageId，transcript 也没有同 turn anchor 时，
-    // 禁止用 input 文本/时间猜测实体同一性。相同文本可以是两次真实提交；
-    // 宁可保留该内存 turn 并显式诊断，也不能把未持久 in-flight 误当重复删掉。
+    // 禁止用文本或时间猜测实体同一性。
     recordDiagnostic(diagnostics, "cold_merge.ambiguous_legacy_turn_preserved", event);
   }
   const durableMessages = input.messages.filter(
@@ -706,15 +741,16 @@ export function mergeColdConversationEvents(input: MergeInput): ColdEventMergeRe
         ...transcriptEvents.slice(1),
       ]
     : transcriptEvents;
-  const durableTurnIds = new Set(
+  const durableTranscriptTurnIds = new Set(
     durableEvents.flatMap((event) => (event.turnId ? [String(event.turnId)] : [])),
   );
   const queueIndexes = queueStateEventIndexes(input.memoryEvents);
   const resumedSubagentIndexes = resumedSubagentLifecycleEventIndexes(input.memoryEvents);
+  // 内存选模事件携带运行时 turnId，不能用 transcript 合成的 turnId 判定是否已持久化。
   const modelSetupIndexes = setupModelEventIndexes(
     input.memoryEvents,
     authorityTurnIds,
-    input.messages,
+    durableRuntimeTurnIds,
   );
   const supplements: SessionEvent[] = [];
   const prefixEventsByTurnId = new Map<string, SessionEvent[]>();
@@ -743,7 +779,7 @@ export function mergeColdConversationEvents(input: MergeInput): ColdEventMergeRe
       const durableTurnId =
         (invocationId ? durableHookTurnByInvocation.get(invocationId) : undefined) ??
         (resolvedTurnId
-          ? durableTurnIds.has(resolvedTurnId)
+          ? durableTranscriptTurnIds.has(resolvedTurnId)
             ? resolvedTurnId
             : turnByRuntimeAnchor.get(resolvedTurnId)
           : undefined);

@@ -22,7 +22,7 @@
 
 - skill 作为独立能力域，有 `SkillMetadata`、`SkillLoadOutcome`、`SkillRoot`、`SkillPolicy`、`SkillDependencies` 等明确模型。
 - root 有 scope：repo、user、system、admin；配置规则可按 name 或 path enable/disable。
-- 发现路径覆盖自有目录和兼容目录，project-local discovery 从当前目录向上扫到 worktree root。
+- 发现路径覆盖自有目录和兼容目录，project-local discovery 从当前目录向上扫到 worktree root。YZ（`ZCODE_PRODUCT_DATA_DIR=.yzcode`）只发现 `<project>/.yzcode/skills` 与 `<ZCODE_DATA_BASE_DIR 或用户 home>/.yzcode/skills` 私有根；附加目录同项目。`.agents/skills` 保留在原来的项目或用户 home，原有优先级不变。实时目录的 key 和监听范围也使用相同的根，并读取 YZ 用户根下 `cli/config.json` 的启用状态。独立 CLI 不变，不自动读取另一产品的私有目录。
 - skill frontmatter 可携带 `allowed-tools`、`model`、`effort`、`disable-model-invocation`、`when_to_use` 等运行时影响项。
 - 权限不是只看 “读取 SKILL.md 是否安全”，而是看 skill 是否会改变工具白名单、模型、hook、fork 执行等行为：只有安全属性的简单 skill 自动放行，其它情况走 permission；规则可以按 skill name pattern 表达 allow/deny/ask。
 - loader 用 filesystem abstraction，不把本地 I/O 暴露给 core。

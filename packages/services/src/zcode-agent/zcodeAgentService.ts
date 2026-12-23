@@ -165,6 +165,9 @@ import {
   zcodeProviderRefreshRegistryResultSchema,
   zcodeProviderTestModelConnectivityResultSchema,
   zcodeOfficialMcpAuthHeadersRequestParamsSchema,
+  zcodeRuoyiGatewayImageRequestSchema,
+  zcodeRuoyiGatewayImageResultSchema,
+  type ZCodeRuoyiGatewayImageRequest,
   type OfficialAuthConsumerKind,
   summarizeOfficialMcpIdentityHeaders,
   zcodeProtocolEmptyResultSchema,
@@ -446,7 +449,7 @@ import {
   ZCodeProtocolRequestTimeoutError,
   type ZCodeProtocolClient,
 } from "./zcodeProtocolClient.js";
-import { getDataBaseDir } from "../paths.js";
+import { getZCodeDataRootDir } from "../paths.js";
 import {
   collectBrowserAmbientContext,
   type BrowserAmbientContextExecutor,
@@ -634,7 +637,7 @@ function savedWorkflowScopeParam(params: ZCodeAgentSavedWorkflowTarget): {
 }
 
 function ensurePluginManagementWorkspacePath(): string {
-  const workspacePath = join(getDataBaseDir(), ".zcode", PLUGIN_MANAGEMENT_WORKSPACE_DIR_NAME);
+  const workspacePath = join(getZCodeDataRootDir(), PLUGIN_MANAGEMENT_WORKSPACE_DIR_NAME);
   // 插件管理是控制面能力，不能复用可能因真实 workspace 被删而 EPIPE 的会话进程。
   // 这里给它固定一个内部 cwd；真实 workspace 仍通过协议参数传给 CLI 做 workspace-scope 判定。
   mkdirSync(workspacePath, { recursive: true });
@@ -1245,6 +1248,11 @@ interface CreateZCodeAgentServiceBaseOptions extends Omit<
       ZCodeAgentWorkspaceTarget & { trace?: ZCodeProtocolTrace },
     signal: AbortSignal,
   ) => Promise<void>;
+  ruoyiGatewayImageResolver?: (
+    request: Omit<ZCodeRuoyiGatewayImageRequest, "workspace"> & ZCodeAgentWorkspaceTarget,
+    claimedWorkspacePath: string,
+    assertOwner: () => void,
+  ) => Promise<{ result: { modelId: string; outputPath: string }; assertCurrent(): void }>;
   /**
    * 官方 Server MCP 身份头解析器。Agent 进程不持有用户身份权威，
    * 经 interaction/requestOfficialMcpAuthHeaders 向 host 索取本次请求的身份头。
@@ -3020,6 +3028,119 @@ export function createZCodeAgentService(
         // App 控制反向请求不带 sessionId/workspace 顶层字段；共享 CLI 的路由守卫会误拒它。
         // 它在 bind 中按调用者 session 单独路由，因此必须先于守卫处理。
         if (appControl.handle(request)) return;
+        if (request.method === zcodeProtocolMethods.interactionRuoyiGatewayImage) {
+          const parsed = zcodeRuoyiGatewayImageRequestSchema.safeParse(request.params);
+          const resolver = options?.ruoyiGatewayImageResolver;
+          if (!parsed.success || !resolver || lane !== "chat") {
+            void client
+              .respondError(request.id, {
+                code: -32602,
+                message: "RuoYi image gateway is unavailable for this request",
+              })
+              .catch(() => {});
+            return;
+          }
+          const { workspace: claimed, ...input } = parsed.data;
+          const key = claimed.workspaceKey;
+          const owner = activeClientsByWorkspaceKey.get(key);
+          const workspace = owner?.workspace;
+          const reject = (reason: string): never => {
+            logger.warn(undefined, "RuoYi image session ownership rejected", { reason });
+            throw new Error("RuoYi image request must belong to the active local session");
+          };
+          const assertWorkspaceOwner = () => {
+            if (!owner || !workspace) return reject("workspace-owner-missing");
+            if (
+              owner.client !== client ||
+              owner.workspace.workspacePath !== workspace.workspacePath ||
+              owner.workspace.workspaceIdentity !== workspace.workspaceIdentity ||
+              client.isDisposed ||
+              activeClientsByWorkspaceKey.get(key) !== owner
+            )
+              return reject("workspace-owner-changed");
+            if (
+              claimed.remoteSessionId ||
+              owner.workspace.remoteSessionId ||
+              isRemoteWorkspaceIdentity(owner.workspace.workspaceIdentity ?? "")
+            )
+              return reject("remote-session");
+            if (
+              (claimed.workspaceIdentity?.trim() ?? "") !==
+              (workspace.workspaceIdentity?.trim() ?? "")
+            )
+              return reject("workspace-identity-mismatch");
+            return workspace;
+          };
+          void (async () => {
+            const target = assertWorkspaceOwner();
+            const sessionKey = clientSessions.get(client)?.get(input.sessionId);
+            if (sessionKey !== undefined && sessionKey !== key)
+              return reject("session-workspace-mismatch");
+            // 子会话开始执行早于界面订阅。仅使用当前 Agent 持久化的目录归属，不能由反向请求登记父链。
+            const { sessions } = await client.request(
+              zcodeProtocolMethods.sessionList,
+              { workspace: buildWorkspaceRef(target), sessionIds: [input.sessionId] },
+              zcodeSessionListResultSchema,
+              { timeoutMs: 5_000 },
+            );
+            const session = sessions.find((entry) => entry.sessionId === input.sessionId);
+            if (
+              !session ||
+              session.workspace.workspaceKey !== key ||
+              session.workspace.workspacePath !== target.workspacePath ||
+              session.workspace.remoteSessionId ||
+              (session.workspace.workspaceIdentity?.trim() ?? "") !==
+                (target.workspaceIdentity?.trim() ?? "")
+            )
+              return reject("session-lineage-unverified");
+            const directorySessionId = isAuxiliarySessionKind(session.sessionKind)
+              ? session.directorySessionId
+              : input.sessionId;
+            if (
+              !directorySessionId ||
+              (isAuxiliarySessionKind(session.sessionKind) &&
+                directorySessionId === input.sessionId)
+            )
+              return reject("session-lineage-unverified");
+            const assertOwner = () => {
+              assertWorkspaceOwner();
+              const currentSessionKey = clientSessions.get(client)?.get(input.sessionId);
+              if (currentSessionKey !== undefined && currentSessionKey !== key)
+                return reject("session-workspace-mismatch");
+              if (clientSessions.get(client)?.get(directorySessionId) !== key)
+                return reject("session-not-registered");
+            };
+            assertOwner();
+            return resolver(
+              {
+                ...input,
+                sessionId: directorySessionId,
+                workspacePath: target.workspacePath,
+                workspaceIdentity: target.workspaceIdentity,
+              },
+              claimed.workspacePath,
+              assertOwner,
+            );
+          })()
+            .then((completed) => {
+              completed.assertCurrent();
+              const result = zcodeRuoyiGatewayImageResultSchema.parse(completed.result);
+              return client.respond(request.id, result);
+            })
+            .catch((error: unknown) =>
+              client.respondError(request.id, {
+                code: -32603,
+                message:
+                  error instanceof Error &&
+                  (error.name === "RuoyiGatewayImageError" ||
+                    error.message === "RuoYi image request must belong to the active local session")
+                    ? error.message
+                    : "RuoYi image gateway request failed",
+              }),
+            )
+            .catch(() => {});
+          return;
+        }
         const mcpStatusAuth =
           lane === "mcp-status" &&
           request.method === zcodeProtocolMethods.interactionRequestOfficialMcpAuthHeaders

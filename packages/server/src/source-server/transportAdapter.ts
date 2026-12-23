@@ -165,9 +165,6 @@ export interface CreateSourceServerTransportAdapterOptions {
   createBackend?: (target: RemoteTarget) => Promise<IRemoteBackend>;
 }
 
-const SERVER_ROOT_READ_PATH = "~/.zcode/server";
-const SERVER_ROOT_SHELL = '"$HOME/.zcode/server"';
-const SERVER_BIN_SHELL = '"$HOME/.zcode/server/bin/zcode"';
 const STALE_BOOTSTRAP_AGE_MS = 30 * 60 * 1_000;
 const INSTALL_PROGRESS_MESSAGES: Record<SourceServerInstallProgress["phase"], string> = {
   "verify-archive": "Verifying Source Server archive",
@@ -181,6 +178,13 @@ type DirectChannelBackend = IRemoteBackend & {
 };
 
 class BackendSourceServerTransportAdapter implements SourceServerTransportAdapter {
+  // 只传产品选择，不传本机数据路径；远端 HOME 由目标账号解析。
+  private readonly remoteProductDataDir =
+    process.env.ZCODE_PRODUCT_DATA_DIR?.trim() === ".yzcode" ? ".yzcode" : ".zcode";
+  private readonly remoteRootRelative = `${this.remoteProductDataDir}/server`;
+  private readonly remoteRootPath = `~/${this.remoteRootRelative}`;
+  private readonly remoteRootShell = `"$HOME/${this.remoteRootRelative}"`;
+  private readonly remoteBinShell = `"$HOME/${this.remoteRootRelative}/bin/zcode"`;
   private readonly backends = new WeakMap<object, Promise<IRemoteBackend>>();
   private readonly backendPromises = new Set<Promise<IRemoteBackend>>();
 
@@ -207,7 +211,7 @@ class BackendSourceServerTransportAdapter implements SourceServerTransportAdapte
     throwIfAborted(context.signal);
     const backend = await this.getBackend(target);
     try {
-      return await probeSourceServer(backend, context, options);
+      return await probeSourceServer(backend, context, this.remoteRootShell, options);
     } catch (error) {
       // Bug 原因：catch 对所有失败都套 preflight 阶段兜底，握手超时、握手前断开等未识别的
       // 传输失败被报成“设备环境不满足安装要求”；断线恢复耗尽预算时横幅也沿用该误报。
@@ -255,14 +259,14 @@ class BackendSourceServerTransportAdapter implements SourceServerTransportAdapte
     throwIfAborted(context.signal);
     const backend = await this.getBackend(target);
     const operationId = `${process.pid}-${Date.now()}`;
-    const bootstrapRootShell = `${SERVER_ROOT_SHELL}/.bootstrap-${operationId}`;
+    const bootstrapRootShell = `${this.remoteRootShell}/.bootstrap-${operationId}`;
     const bootstrapDirShell = `${bootstrapRootShell}/extract`;
-    const remoteArchive = `~/.zcode/server/.bootstrap-${operationId}/zcode-server.tar.gz`;
+    const remoteArchive = `${this.remoteRootPath}/.bootstrap-${operationId}/zcode-server.tar.gz`;
     const remoteArchiveShell = `${bootstrapRootShell}/zcode-server.tar.gz`;
     const cleanupCommand = `rm -rf ${bootstrapRootShell}`;
     const cleanupStaleBootstrapRootsCommand =
       "now_ms=$(($(date +%s) * 1000)); " +
-      `for candidate in ${SERVER_ROOT_SHELL}/.bootstrap-*; do ` +
+      `for candidate in ${this.remoteRootShell}/.bootstrap-*; do ` +
       '[ -d "$candidate" ] || continue; ' +
       "name=${candidate##*/}; " +
       "created_ms=${name##*-}; " +
@@ -361,7 +365,7 @@ class BackendSourceServerTransportAdapter implements SourceServerTransportAdapte
       `tar -xzf ${remoteArchiveShell} -C ${bootstrapDirShell} --strip-components=1`,
       // Bug 原因：update 现在会重启完整 daemon；若不把既有 transport 能力边界传给目标
       // bootstrap CLI，WSL/Docker 会在 handoff 时误尝试注册不可用的 systemd user service。
-      `${this.kind === "ssh" ? "" : "ZCODE_SERVER_SKIP_SERVICE_REGISTRATION=1 "}${bootstrapDirShell}/bin/zcode update --from-archive ${remoteArchiveShell}${options.force ? " --force" : ""}${options.allowDowngrade ? " --allow-downgrade" : ""} --server-root ${SERVER_ROOT_SHELL} --json --progress --prepare-credentials`,
+      `${this.kind === "ssh" ? "" : "ZCODE_SERVER_SKIP_SERVICE_REGISTRATION=1 "}${bootstrapDirShell}/bin/zcode update --from-archive ${remoteArchiveShell}${options.force ? " --force" : ""}${options.allowDowngrade ? " --allow-downgrade" : ""} --server-root ${this.remoteRootShell} --json --progress --prepare-credentials`,
     ].join(" && ");
     // 上传完成后命令仍需解压、整树校验和 daemon 换代；必须实时消费阶段，不能等退出才显示。
     const result = await collectCommand(await backend.exec(command), (line) => {
@@ -449,7 +453,7 @@ class BackendSourceServerTransportAdapter implements SourceServerTransportAdapte
     }
     const backend = await this.getBackend(target);
     const ingressToken = (
-      await backend.readFile(`${SERVER_ROOT_READ_PATH}/run/ingress-token`)
+      await backend.readFile(`${this.remoteRootPath}/run/ingress-token`)
     ).trim();
     if (!ingressToken) throw new Error("Source Server ingress token is missing");
     return {
@@ -478,7 +482,7 @@ class BackendSourceServerTransportAdapter implements SourceServerTransportAdapte
     }
     return duplexFromStdio(
       await backend.exec(
-        `${SERVER_BIN_SHELL} server proxy-stdio --server-root ${SERVER_ROOT_SHELL}`,
+        `${this.remoteBinShell} server proxy-stdio --server-root ${this.remoteRootShell}`,
       ),
     );
   }
@@ -499,9 +503,9 @@ class BackendSourceServerTransportAdapter implements SourceServerTransportAdapte
     const command = [
       // Bug 原因：WSL/Docker 没有稳定的用户级服务管理器；若沿用 SSH 命令会尝试
       // 注册 systemd user service 并在常见环境中失败。两者必须显式进入 detached fallback。
-      `${daemonEnvironment}${SERVER_BIN_SHELL}`,
+      `${daemonEnvironment}${this.remoteBinShell}`,
       ...argv.map(quoteShellArg),
-      ...(hasServerRoot ? [] : ["--server-root", SERVER_ROOT_SHELL]),
+      ...(hasServerRoot ? [] : ["--server-root", this.remoteRootShell]),
     ].join(" ");
     return await collectCommand(await backend.exec(command));
   }

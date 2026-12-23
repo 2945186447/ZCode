@@ -4,6 +4,7 @@
 // ============================================================
 
 import type { GetAgentDefinitions } from "./definitions.js";
+import type { BuiltInSubagentName } from "@zcode/shared";
 import {
   AgentErrorCode,
   CoreErrorType,
@@ -169,9 +170,9 @@ export interface ExploreSubagentPortOptions {
   profiles?: readonly AgentProfile[];
   getAgentDefinitions?: GetAgentDefinitions;
   builtInModelSelectionOverrides?: Partial<
-    Record<"general-purpose" | "Explore", import("@zcode/shared").ModelSelection>
+    Record<"general-purpose" | "Explore" | "image-gen", import("@zcode/shared").ModelSelection>
   >;
-  builtInModelInheritParent?: readonly ("general-purpose" | "Explore")[];
+  builtInModelInheritParent?: readonly BuiltInSubagentName[];
   runtimeTaskRegistry?: RuntimeTaskRegistry;
   createAgentId?: () => string;
   getAllowedTools?: (profile: AgentProfile) => readonly string[];

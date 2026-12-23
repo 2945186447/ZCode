@@ -9,7 +9,7 @@ import type { McpAppsToolVisibility, McpToolUiDescriptor } from "@zcode/shared/m
 import type { JsonSchema } from "../model/index.js";
 import type { TraceContext } from "../tracing/tracer.js";
 
-export type McpServerTransportType = "stdio" | "http" | "sse";
+export type McpServerTransportType = "stdio" | "http" | "sse" | "in-process";
 export type McpProtocolVersion = "legacy" | "auto" | "2026-07-28";
 export type McpServerIsolation = "session" | "workspace";
 
@@ -105,7 +105,11 @@ export interface McpSseServerConfig extends McpServerConfigBase {
   oauth?: McpOAuthConfig;
 }
 
-export type McpServerConfig = McpStdioServerConfig | McpHttpServerConfig | McpSseServerConfig;
+export type McpServerConfig =
+  | McpStdioServerConfig
+  | McpHttpServerConfig
+  | McpSseServerConfig
+  | (McpServerConfigBase & { type: "in-process"; source: { kind: "builtin" } });
 
 /**
  * MCP 配置的唯一身份：键排序、丢弃 undefined 字段后序列化。pool 连接 key、adapter 复用判断、

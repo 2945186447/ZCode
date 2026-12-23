@@ -15,6 +15,8 @@ import {
 import {
   buildWorkspaceHookBundleSnapshot,
   createWorkspaceHookSourceInput,
+  getProductConfigDirectoryName,
+  getWorkspaceConfigPath,
   readWorkspaceHookProjectSources,
   readWorkspaceHookScriptStates,
   resolveWorkspaceHookRuntimeRoot,
@@ -72,7 +74,10 @@ function resolveUserHomeDir(): string {
 function getRootDir(source: SettingsDirectorySource, workspacePath?: string): string {
   const baseDir = workspacePath ?? resolveUserHomeDir();
   if (source === "zcode") {
-    return workspacePath ? join(baseDir, ".zcode") : join(baseDir, ".zcode", "cli");
+    const directory = getProductConfigDirectoryName();
+    if (workspacePath) return join(workspacePath, directory);
+    const userBase = directory === ".yzcode" ? process.env.ZCODE_DATA_BASE_DIR?.trim() || baseDir : baseDir;
+    return join(userBase, directory, "cli");
   }
   return join(baseDir, source === "agents" ? ".agents" : ".claude");
 }
@@ -337,7 +342,7 @@ async function saveHooksImpl(params: {
   scope?: "all" | "user";
   hooks: Hook[];
 }): Promise<void> {
-  const currentProjectConfigPath = resolve(params.workspacePath, ".zcode", "config.json");
+  const currentProjectConfigPath = getWorkspaceConfigPath(params.workspacePath);
   const userHooks = params.hooks.filter(
     (hook) =>
       hook.editable !== false &&

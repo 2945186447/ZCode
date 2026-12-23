@@ -1,6 +1,6 @@
 import type { ToolSearchExecutionContext, ToolSearchMode } from "@zcode/contracts";
 import type { SessionControlBinding } from "../tool/session-control/contract.js";
-import type { ExecutionState, RequestVerificationReason } from "@zcode/shared";
+import type { ExecutionState, RequestVerificationReason, BuiltInSubagentName } from "@zcode/shared";
 import type { GetAgentDefinitions, LoadAgentDefinitions } from "../subagent/definitions.js";
 import type { RuntimeInputPresentation, TurnExecutionModelFallbackReason } from "@zcode/contracts";
 /* eslint-disable max-lines -- Runtime 类型集中承载 core/runtime 对外结构，拆分需要单独迁移。 */
@@ -178,9 +178,8 @@ export interface AgentRuntimeConfig {
     maxTurns?: number;
     outputRootDir?: string;
     profiles?: readonly AgentProfile[];
-    builtInModelSelectionOverrides?: Partial<Record<"general-purpose" | "Explore", ModelSelection>>;
-    /** 选了「跟随主模型」的内置 agent：不套用默认模型规则，继承父会话主模型。 */
-    builtInModelInheritParent?: readonly ("general-purpose" | "Explore")[];
+    builtInModelSelectionOverrides?: Partial<Record<"general-purpose" | "Explore" | "image-gen", ModelSelection>>;
+    builtInModelInheritParent?: readonly BuiltInSubagentName[];
   };
   toolAllowlist?: readonly string[];
   toolDisallowlist?: readonly string[];

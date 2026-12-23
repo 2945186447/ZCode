@@ -71,7 +71,6 @@ import {
   createCredentialService,
   createSettingService,
   createTelemetryCore,
-  createTelemetryMarketingParamsLoader,
   createTelemetryUserIdLoader,
   createTelemetryAuthorizationLoader,
   buildRuntimeProcessEnvPatch,
@@ -83,9 +82,6 @@ import {
   getZCodeDataRootDir,
   normalizeRuntimeProcessEnv,
   setDataBaseDir,
-  migrateApplicationStorage,
-  resolveDefaultZCodeAgentCommand,
-  startupStorage,
 } from "@zcode/services/node";
 import {
   desktopMenuMessageIds,
@@ -97,8 +93,6 @@ import {
   type appSettingsPatchSchema,
   PlatformChannels,
   ZCODE_ENV,
-  ZCODE_PRODUCT_FLAVOR,
-  ZCODE_AUTO_UPDATE_ENABLED,
   DEFAULT_ZCODE_ENDPOINT_ORIGIN,
   DEFAULT_LOCALE,
   toZhOrEnLocale,
@@ -182,10 +176,9 @@ import {
 } from "./desktopWindowChrome.js";
 import { buildWindowsTitleBarOverlayColors } from "./desktopWindowButtonPosition.js";
 import { resolveBootstrapSettingsFile } from "./desktopDataBaseDirBootstrap.js";
-import { resolveWindowsAppUserModelIdForFlavor } from "../../scripts/desktop-product-identity.mjs";
+import { resolveWindowsAppUserModelId } from "../../scripts/desktop-product-identity.mjs";
 import type { DesktopWindowSize } from "./desktopWindowSize.js";
 import { maybeWarnArchitectureMismatch } from "./desktopArchitectureGuard.js";
-import { maybeBlockStartupForForceUpdate } from "./forceUpdateGuard.js";
 import { createDesktopTray, updateWindowsDesktopTrayMenu } from "./desktopTray.js";
 import {
   createCloseToTrayCapabilityMonitor,
@@ -217,7 +210,6 @@ import {
   resolvePreinstalledEntryShimPath,
   runtimeApplicationName,
   runtimeHomePath,
-  isYzProduct,
   runtimeSessionDataPath,
   runtimeUserDataPath,
   shouldUseElectronDefaultUserDataPath,
@@ -232,11 +224,10 @@ import {
 import { spawnCronScheduler, type CronSchedulerHandle } from "./desktopCronScheduler.js";
 import { createExtensionHostSupervisor } from "#src/main/extensionHostSupervisor.js";
 import {
-  clearOAuthRoutesForWindow,
+  clearDeepLinkRoutesForWindow,
   handleDeepLink,
   handleOpenAttachmentPaths,
   handleOpenWorkspacePath,
-  registerDeepLinkProtocol,
   resolveExternalWorkspaceOpenDialogCopy,
 } from "./desktopOAuthDeepLink.js";
 import { handleSecondInstanceWorkspaceRequest } from "./desktopSecondInstanceDeepLink.js";
@@ -400,16 +391,10 @@ const iconPath =
   process.platform === "win32"
     ? app.isPackaged
       ? join(process.resourcesPath, "icon_windows.png")
-      : join(import.meta.dirname, "../../build", isYzProduct ? "yz-256.png" : "icon_windows.png")
+      : join(import.meta.dirname, "../../build/yz-256.png")
     : app.isPackaged
       ? join(process.resourcesPath, "icon.png")
       : join(import.meta.dirname, "../../build/icon.png");
-const linuxDesktopIntegrationIconPath =
-  process.platform === "linux"
-    ? app.isPackaged
-      ? join(process.resourcesPath, "icon_512x512.png")
-      : join(import.meta.dirname, "../../build/icons/512x512.png")
-    : iconPath;
 // 冷启动竞态修复：初值取 setting.json 里持久化的界面语言（同步读取），而不是 DEFAULT_LOCALE。
 // 以前要等 whenReady 异步读完设置才赋值，这之前发出的请求（远控 notification/status、遥测等）
 // 都带 X-Client-Language=zh-CN。首次启动没有设置文件时，在 app ready 后按系统语言确定。
@@ -999,7 +984,7 @@ const webRemoteControlCredentialService = createCredentialService();
 const appLaunchGate = createAppLaunchGate();
 const appLaunchCoordinator = createAppLaunchCoordinator(appLaunchGate);
 const appTelemetryCredentialService = createCredentialService();
-const autoUpdateCredentialService = createCredentialService();
+const resolveLegacyZCodeJwt = async () => null;
 async function resolveCurrentZCodeEndpointOrigin() {
   return resolveZCodeEndpointOrigin({
     env: ZCODE_ENV,
@@ -1058,7 +1043,7 @@ const appTelemetryCore = createTelemetryCore({
   loadAuthorization: createTelemetryAuthorizationLoader(appTelemetryCredentialService, {
     enabled: false,
   }),
-  loadMarketingParams: createTelemetryMarketingParamsLoader(appTelemetryCredentialService),
+  loadMarketingParams: async () => null,
   resolveZCodeEndpointOrigin: resolveCurrentZCodeEndpointOrigin,
   // 遥测的语言取 Main 的实时界面语言，不用 renderer 的 Intl 系统语言；未确定前不覆盖。
   resolveClientLanguage: resolveKnownApplicationLocale,
@@ -1153,7 +1138,7 @@ const webRemoteControlSharedHostAttachments = createWebRemoteControlSharedHostAt
 const deviceMid = ensureDesktopDeviceMidSync();
 // 帮助和灰度共用当前凭据来源，但分别维护各自裁剪后的配置缓存。
 const readHelpConfig = createDesktopHelpConfigReader({
-  resolveZcodeJwtToken: () => autoUpdateCredentialService.load("zcodejwttoken"),
+  resolveZcodeJwtToken: resolveLegacyZCodeJwt,
   appVersion: ZCODE_VERSION || app.getVersion(),
   deviceMid,
   getClientLanguage: () => currentApplicationLocale,
@@ -1162,7 +1147,7 @@ const readHelpConfig = createDesktopHelpConfigReader({
 // 同一个 /api/v1/client/configs fetcher 供两个灰度 rollout 共用（请求参数与鉴权完全一致，
 // 各自独立缓存/去重，服务端按 data.configs.<key> 区分功能）。
 const electronClientConfigsFetcher = createElectronDesktopContextPromptConfigFetcher({
-  resolveZcodeJwtToken: () => autoUpdateCredentialService.load("zcodejwttoken"),
+  resolveZcodeJwtToken: resolveLegacyZCodeJwt,
   appVersion: ZCODE_VERSION || app.getVersion(),
   deviceMid,
   getClientLanguage: () => currentApplicationLocale,
@@ -1384,29 +1369,12 @@ if (!process.env.ZCODE_E2E_RUN_ID?.trim()) {
 }
 app.on("will-quit", () => void chromeExtensionBrowserBridge.close());
 
-let forceUpdateMainWindowCreationBlocked = false;
-
 function resolveExternalWorkspaceConfirmationCopy() {
   const effectiveLocale =
     currentApplicationLocale === DEFAULT_LOCALE && app.isReady()
       ? resolveSystemApplicationLocale()
       : currentApplicationLocale;
   return resolveExternalWorkspaceOpenDialogCopy(effectiveLocale);
-}
-
-function focusForceUpdateGateWindow() {
-  const gateWindow = getApplicationWindowsExcludingCuaIndicator()[0];
-  if (!gateWindow) {
-    return;
-  }
-
-  if (gateWindow.isMinimized()) {
-    gateWindow.restore();
-  }
-  if (!gateWindow.isVisible()) {
-    gateWindow.show();
-  }
-  gateWindow.focus();
 }
 
 const primaryWindowCoordinator = createPrimaryWindowCoordinator({
@@ -1434,16 +1402,6 @@ const primaryWindowCoordinator = createPrimaryWindowCoordinator({
   },
   createWindow: (startupBootstrap) => {
     createWindowInstance(startupBootstrap);
-  },
-  canCreateWindow: (reason) => {
-    if (!forceUpdateMainWindowCreationBlocked) {
-      return true;
-    }
-
-    // 强制升级命中后，Dock/托盘/activate/deep link 不能绕过 app-ready gate 创建旧版主界面。
-    logger.warn(`[force-update] 已阻止主窗口创建入口：${reason}`);
-    focusForceUpdateGateWindow();
-    return false;
   },
   logger,
 });
@@ -2523,8 +2481,6 @@ function createWindowInstance(startupBootstrap: StartupWindowBootstrap = {}) {
   return win;
 }
 
-if (!isYzProduct) registerDeepLinkProtocol(logger, { iconPath: linuxDesktopIntegrationIconPath });
-
 // 系统「用 ZCode 打开」文件（docs/desktop/open-file-with-zcode.md）：文件放进当前会话输入框作为附件。
 // 从微信等外部应用打开时 ZCode 不在前台，getFocusedWindow() 为空；记下最近一次聚焦的主窗口，
 // 多窗口时附件进用户最后在用的那个窗口，而不是窗口列表里的第一个（评审 CR-01）。
@@ -2541,13 +2497,8 @@ function resolveOpenAttachmentTargetWindow(): BrowserWindow | null {
   }
   return windows[0] ?? null;
 }
-function routeOpenAttachmentPaths(paths: readonly string[], source: string): void {
+function routeOpenAttachmentPaths(paths: readonly string[]): void {
   if (paths.length === 0) return;
-  if (forceUpdateMainWindowCreationBlocked) {
-    logger.warn("[force-update] 已忽略强制升级期间的打开文件请求", { source });
-    focusForceUpdateGateWindow();
-    return;
-  }
   if (app.isReady() && getApplicationWindowsExcludingCuaIndicator().length === 0) {
     // macOS 关掉所有窗口后应用仍在运行，要先建窗口，附件等它的 renderer ready 后投递。
     void primaryWindowCoordinator.ensurePrimaryWindow("open-file");
@@ -2560,19 +2511,14 @@ function routeOpenAttachmentPaths(paths: readonly string[], source: string): voi
 // macOS 冷启动时 open-file 早于 ready，必须在这里（模块顶层）就注册，否则文件会丢。
 app.on("open-file", (event, path) => {
   event.preventDefault();
-  routeOpenAttachmentPaths(extractOpenAttachmentPathsFromArgs(["", path]), "open-file");
+  routeOpenAttachmentPaths(extractOpenAttachmentPathsFromArgs(["", path]));
 });
 // Windows / Linux 冷启动：文件关联把路径作为启动参数传进来。
-routeOpenAttachmentPaths(extractOpenAttachmentPathsFromArgs(process.argv), "startup-argv");
+routeOpenAttachmentPaths(extractOpenAttachmentPathsFromArgs(process.argv));
 
 app.on("open-url", (event, url) => {
   event.preventDefault();
   const workspacePath = extractOpenWorkspacePathFromDeepLinkUrl(url);
-  if (workspacePath && forceUpdateMainWindowCreationBlocked) {
-    logger.warn("[force-update] 已忽略强制升级期间的 open-url workspace 请求");
-    focusForceUpdateGateWindow();
-    return;
-  }
   if (workspacePath && getApplicationWindowsExcludingCuaIndicator().length === 0) {
     // macOS 冷启动 Finder Service 会先触发 open-url，再创建首窗。
     // 把目标目录按 deep link 来源记录，首窗 bootstrap 前仍要走确认 gate。
@@ -2600,8 +2546,6 @@ app.on("second-instance", (_event, argv, _workingDirectory, additionalData) => {
   const handledWorkspaceRequest = handleSecondInstanceWorkspaceRequest({
     additionalData,
     argv,
-    focusForceUpdateGateWindow,
-    forceUpdateBlocked: forceUpdateMainWindowCreationBlocked,
     handleDeepLink: (url, options) => handleDeepLink(url, logger, options),
     handleOpenWorkspacePath: (path, options) =>
       handleOpenWorkspacePath(path, logger, {
@@ -2617,7 +2561,7 @@ app.on("second-instance", (_event, argv, _workingDirectory, additionalData) => {
   });
   if (openAttachmentPaths.length > 0) {
     // 附件路由自己负责把目标窗口切到前台。
-    routeOpenAttachmentPaths(openAttachmentPaths, "second-instance");
+    routeOpenAttachmentPaths(openAttachmentPaths);
     return;
   }
   if (handledWorkspaceRequest) return;
@@ -2670,7 +2614,7 @@ app.whenReady().then(async () => {
   let bootstrapSettings: AppSettings | undefined;
   try {
     bootstrapSettings = await mainSettingService.get();
-    if (bootstrapSettings.dataBaseDir && !(isYzProduct && process.env.ZCODE_DATA_BASE_DIR?.trim())) {
+    if (bootstrapSettings.dataBaseDir && !process.env.ZCODE_DATA_BASE_DIR?.trim()) {
       setDataBaseDir(bootstrapSettings.dataBaseDir);
     }
     if (bootstrapSettings.locale) {
@@ -2729,7 +2673,7 @@ app.whenReady().then(async () => {
     dataRoot: getZCodeDataRootDir(),
     release: resolvePreinstalledToolsRelease({
       runtimeEnv: desktopRuntimeEnv,
-      productFlavor: ZCODE_PRODUCT_FLAVOR,
+      productFlavor: "production",
     }),
     tools,
     windowsEntryShim: resolvePreinstalledEntryShimPath(),
@@ -2762,10 +2706,7 @@ app.whenReady().then(async () => {
 
   if (process.platform === "win32") {
     // 打包态必须与 NSIS 快捷方式使用同一 AUMID，否则 Shell 把它们当成不同应用。
-    // 使用构建期产品身份，不依赖用户机器环境；开发态继续保持独立身份。
-    app.setAppUserModelId(
-      isYzProduct ? "com.yzcode.desktop" : resolveWindowsAppUserModelIdForFlavor(ZCODE_PRODUCT_FLAVOR, { isPackaged: app.isPackaged }),
-    );
+    app.setAppUserModelId(resolveWindowsAppUserModelId());
   }
 
   applyAppIcon(iconPath);
@@ -2815,12 +2756,9 @@ app.whenReady().then(async () => {
   await hydratePendingPostUpdateReleaseNotes(mainSettingService);
   logWindowsBundledRuntimeIntegrityDiagnostic();
 
-  // 启动自动更新检查（后台执行，不阻塞主界面）
-  // Preview 身份无论连接哪个后端都不自动更新：stable feed 上只分发正式 ZCode 安装包，
-  // 不向 Preview 渠道提供更新。构建期未启用自动更新时同样不更新
-  // （见 docs/desktop/build-time-optional-capabilities.md）。
+  // YZCode 当前关闭自动更新。保留 updater 模块以便未来配置稳定 feed、签名和发布清单后重新启用。
   void initAutoUpdater({
-    enabled: ZCODE_PRODUCT_FLAVOR === "production" && ZCODE_AUTO_UPDATE_ENABLED,
+    enabled: false,
     onInstallVerificationFailed: () => openUpdateStatusWindow(),
     onBeforeQuitAndInstall: async () => {
       // 更新安装不弹第二个退出框。若迁移先获准，保留已下载更新，等用户稍后重试。
@@ -2840,7 +2778,7 @@ app.whenReady().then(async () => {
     locale: currentApplicationLocale,
     deviceMid,
     resolveEndpointOrigin: resolveCurrentZCodeEndpointOrigin,
-    resolveZcodeJwtToken: () => autoUpdateCredentialService.load("zcodejwttoken"),
+    resolveZcodeJwtToken: resolveLegacyZCodeJwt,
     updateFeedSource: resolveUpdateFeedSourceFromStartupConfig({
       argv: process.argv,
       env: process.env,
@@ -3046,9 +2984,6 @@ app.whenReady().then(async () => {
     logger,
     confirmExecutableFileOpen,
     appTelemetryRuntime,
-    onOAuthCallbackHandledSideEffect: () => {
-      void armsUserIdentitySync.refresh();
-    },
     appTelemetryCore,
     reportRemoteUsageEvent: reportRemoteUsageEventForRenderer,
     armsCustomContext: {
@@ -3146,34 +3081,6 @@ app.whenReady().then(async () => {
   });
   registerDesktopNetworkTelemetry(logger);
 
-  // 本地未打包 dev 构建（app.isPackaged === false）必须跳过远端强制升级 gate。
-  // 原因：force-update gate 只看 ZCODE_ENV === "production"，但 dev 构建（如 dev:desktop:cua
-  // 连真实后端测 computer use）虽指向 production 后端，版本号却滞后于线上 release（feature
-  // 分支不 bump 版本），会被 release minimalVersion 误判为"需强制升级"而启动秒退。force-update
-  // 是面向打包发布客户端的安全门，对未打包 dev 运行时无意义。打包版 app.isPackaged === true，
-  // gate 照常生效，对真实用户零影响。
-  const skipForceUpdateForLocalDevRuntime = !app.isPackaged;
-  const forceUpdateGuardResult =
-    ZCODE_PRODUCT_FLAVOR === "production" && !skipForceUpdateForLocalDevRuntime
-      ? await maybeBlockStartupForForceUpdate({
-          resolveZcodeJwtToken: () => autoUpdateCredentialService.load("zcodejwttoken"),
-          locale: currentApplicationLocale,
-          logger,
-          endpointOrigin: await resolveCurrentZCodeEndpointOrigin(),
-          onBlocked: () => {
-            forceUpdateMainWindowCreationBlocked = true;
-          },
-        })
-      : { blocked: false };
-  if (ZCODE_PRODUCT_FLAVOR !== "production") {
-    logger.info("[force-update] Preview 跳过远端强制升级检查");
-  } else if (skipForceUpdateForLocalDevRuntime) {
-    logger.info("[force-update] 本地 dev 构建（未打包）跳过远端强制升级检查");
-  }
-  if (forceUpdateGuardResult.blocked) {
-    return;
-  }
-
   logger.info("[startup] 创建主窗口");
   await primaryWindowCoordinator.ensurePrimaryWindow("app-ready");
 
@@ -3215,7 +3122,7 @@ app.on("browser-window-created", (_, win) => {
     // Electron 进入 closed 回调时，win.webContents 可能已经被销毁。
     // 之前这里现取 win.webContents.id，会在关窗收尾阶段抛出 "Object has been destroyed"。
     // 改为在窗口创建时缓存 webContents id，确保清理 OAuth 路由时不再访问已销毁对象。
-    clearOAuthRoutesForWindow(windowWebContentsId);
+    clearDeepLinkRoutesForWindow(windowWebContentsId);
     // 录制中关窗/崩溃时 renderer 不会发复位 IPC，这里按发起 webContents 复位录制态，
     // 防止菜单 accelerator 被永久摘除。
     resetShortcutRecordingForWebContents(windowWebContentsId);

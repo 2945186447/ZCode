@@ -184,19 +184,23 @@ export function GroupItem({
       groupId: node.group.id,
     },
   });
+  const { setNodeRef: setDraggableNodeRef } = groupDraggable;
+  const { setNodeRef: setExpandedHeaderDropRef } = expandedGroupHeaderDroppable;
+  const { setNodeRef: setCollapsedDropRef } = collapsedGroupDroppable;
+  const { setNodeRef: setGroupOverRef } = groupOverDroppable;
   const setGroupHeaderNodeRef = useCallback(
     (element: HTMLDivElement | null) => {
-      groupDraggable.setNodeRef(element);
-      expandedGroupHeaderDroppable.setNodeRef(element);
+      setDraggableNodeRef(element);
+      setExpandedHeaderDropRef(element);
     },
-    [expandedGroupHeaderDroppable.setNodeRef, groupDraggable.setNodeRef],
+    [setDraggableNodeRef, setExpandedHeaderDropRef],
   );
   const setGroupItemNodeRef = useCallback(
     (element: HTMLDivElement | null) => {
-      collapsedGroupDroppable.setNodeRef(element);
-      groupOverDroppable.setNodeRef(element);
+      setCollapsedDropRef(element);
+      setGroupOverRef(element);
     },
-    [collapsedGroupDroppable.setNodeRef, groupOverDroppable.setNodeRef],
+    [setCollapsedDropRef, setGroupOverRef],
   );
   useLayoutEffect(() => {
     if (!renaming) {

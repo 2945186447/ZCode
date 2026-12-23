@@ -524,6 +524,7 @@ export function ConversationDraftSuggestedPromptsContainer({
       cancelOperation,
       finishMutation,
       intl,
+      isWebRemoteControl,
       revalidateAndPrependPlugin,
       resolution.services.pluginManagementService,
       showMutationConfirmation,

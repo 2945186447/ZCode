@@ -9,7 +9,6 @@ function createOptions() {
       saveIfAbsent: vi.fn(),
       deleteIfEquals: vi.fn(),
     },
-    oauthService: {} as never,
     apiBaseUrl: "https://example.test/api/v1",
   };
 }

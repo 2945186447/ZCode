@@ -55,6 +55,15 @@ describe("MCP 设置页「同项目会话共用进程」开关 E2E", () => {
     await prepareV4ConversationE2E({ skipProvider: true });
     await writeIsolationFixture();
     await openMcpSettings();
+    const imageGroup = $('[data-testid="mcp-image-service-group"]');
+    await imageGroup.waitForDisplayed({ timeout: 30_000 });
+    await expect(imageGroup).toHaveText(expect.stringContaining("gpt-image"));
+    const search = $('[data-testid="plugin-settings-search"]');
+    await search.setValue("gpt-image");
+    await expect(imageGroup).toBeDisplayed();
+    await search.setValue("no-matching-image-service");
+    await expect(imageGroup).not.toExist();
+    await search.clearValue();
     const rowTestId = testId(TID_MCP_SERVER_ROW, SERVER_NAME);
     await waitForTestIdByDom(rowTestId, { timeout: 30_000 });
 

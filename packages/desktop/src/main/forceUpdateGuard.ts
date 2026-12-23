@@ -158,16 +158,12 @@ async function fetchRemoteForceUpdateConfig(
   });
 }
 
-declare const __YZ_BRAND_BUILD__: boolean | undefined;
-
 export async function resolveDesktopForceUpdateRequirement(options: {
   logger: ForceUpdateGuardLogger;
   endpointOrigin?: string;
   fetchRemoteConfig?: () => Promise<unknown>;
   resolveZcodeJwtToken?: ZCodeJwtTokenResolver;
 }): Promise<ForceUpdateRequirement | null> {
-  // YZ 独立产品不能被上游最低版本策略强制替换。
-  if (typeof __YZ_BRAND_BUILD__ !== "undefined" && __YZ_BRAND_BUILD__) return null;
   const resolveFromConfig = (config: unknown) =>
     resolveForceUpdateRequirement({
       currentVersion: ZCODE_VERSION,

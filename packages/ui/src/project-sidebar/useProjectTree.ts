@@ -71,7 +71,7 @@ export function useProjectTree(isDesktop = false) {
   const [loading, setLoading] = useState(true);
   const serial = useRef(0);
   const reads = useMemo(
-    () => ({ flight: null as Promise<void> | null, dirty: false }),
+    () => ({ service, remoteService, flight: null as Promise<void> | null, dirty: false }),
     [service, remoteService],
   );
   const pendingCommits = useRef(
@@ -90,6 +90,7 @@ export function useProjectTree(isDesktop = false) {
     errors: ReadonlyMap<string, string>;
   } | null>(null);
   const readOnce = useCallback(async () => {
+    const { service, remoteService } = reads;
     const request = serial.current;
     // 读取在途期间被导航打开的任务（workspaceKey + taskId），见下方归档清理的修复说明。
     const navigatedDuringRead = new Set<string>();
@@ -252,7 +253,7 @@ export function useProjectTree(isDesktop = false) {
       navigation.dispose();
       if (request === serial.current) setLoading(false);
     }
-  }, [service, remoteService, removeTaskState]);
+  }, [reads, removeTaskState]);
   const refresh = useCallback(() => {
     reads.dirty = true;
     if (reads.flight) return reads.flight;
@@ -348,7 +349,8 @@ export function useProjectTree(isDesktop = false) {
     directory.hosts.map((host) => [host.id, host.membershipId, host.connectionStatus]).sort(),
   );
   const observeSources = useCallback(async () => {
-    if (!registry || !scopes.length) return;
+    const workspaceScopes = JSON.parse(scopeKey) as typeof scopes;
+    if (!registry || !workspaceScopes.length) return;
     // 原来活动 revision 反复注册观察并重读目录；观察只随 scope/Source 换代。
     // 返回行不进入项目树，显式刷新仍能重试失败的注册。
     await registry
@@ -361,7 +363,7 @@ export function useProjectTree(isDesktop = false) {
         },
         {
           kind: "timeline",
-          workspaceScopes: JSON.parse(scopeKey),
+          workspaceScopes,
           sortBy: "updated",
           limit: 0,
         },
@@ -381,7 +383,9 @@ export function useProjectTree(isDesktop = false) {
     return () => window.removeEventListener("focus", onFocus);
   }, [refreshDirectory]);
   useEffect(() => {
-    const subscriptions = (registry ? [] : scopes).map((scope) =>
+    // 活动变化可重建等价 scopes；按身份签名换代，避免退订并重订同一组 workspace。
+    const subscriptionScopes = registry ? [] : (JSON.parse(scopeKey) as typeof scopes);
+    const subscriptions = subscriptionScopes.map((scope) =>
       services.zcodeTaskService.onDynamicWorkspaceEvent(scope)((event) => {
         if (event.type === "workspace_task_list_changed") void refresh();
       }),
@@ -397,29 +401,34 @@ export function useProjectTree(isDesktop = false) {
     };
   }, [scopeKey, services, projectChanges, refresh, registry]);
   const activity = useWorkspaceSessionsIndexItems(registry ? [] : scopes);
+  // Registry 在同一实例内更新活动；revision 给读出的快照标记版本。
+  const registryActivitySnapshot = useMemo(
+    () => ({ revision, activities: registry?.readActivities() }),
+    [registry, revision],
+  );
   const lastDisplay = useRef<ProjectTree>(EMPTY);
   const displayedTree = useMemo(() => {
-    const activities = registry
-      ? registry.readActivities()
-      : activity.items.flatMap((task) => {
-          const live = getTaskListRowActivity(task);
-          return live
-            ? [
-                {
-                  address: {
-                    taskId: task.taskId,
-                    workspacePath: task.workspacePath,
-                    workspaceIdentity: task.workspaceIdentity,
-                  },
-                  activity: live,
+    const activities =
+      registryActivitySnapshot.activities ??
+      activity.items.flatMap((task) => {
+        const live = getTaskListRowActivity(task);
+        return live
+          ? [
+              {
+                address: {
+                  taskId: task.taskId,
+                  workspacePath: task.workspacePath,
+                  workspaceIdentity: task.workspaceIdentity,
                 },
-              ]
-            : [];
-        });
+                activity: live,
+              },
+            ]
+          : [];
+      });
     const next = applyProjectTaskActivities(tree, activities);
     lastDisplay.current = stabilizeProjectTree(lastDisplay.current, next);
     return lastDisplay.current;
-  }, [tree, activity.items, registry, revision]);
+  }, [tree, activity.items, registryActivitySnapshot.activities]);
   return useMemo(
     () => ({
       tree: displayedTree,

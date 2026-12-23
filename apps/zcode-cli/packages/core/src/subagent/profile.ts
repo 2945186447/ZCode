@@ -3,7 +3,7 @@ import { GENERAL_PURPOSE_AGENT_TYPE, buildGeneralPurposeSystemPrompt } from "./g
 import { EXPLORE_AGENT_TYPE } from "./explore.js";
 import { formatExploreAllowedToolsForAgentDescription } from "./explore-tools.js";
 import { filterSubagentChildToolNames } from "./tool-policy.js";
-import type { ModelSelection, AgentProfile } from "@zcode/shared";
+import type { BuiltInSubagentName, ModelSelection, AgentProfile } from "@zcode/shared";
 export { parseAgentProfileFromMarkdown } from "@zcode/shared";
 export type {
   AgentProfile,
@@ -16,8 +16,10 @@ export type {
 
 export const DEFAULT_SUBAGENT_TYPE = GENERAL_PURPOSE_AGENT_TYPE;
 
+export const IMAGE_SUBAGENT_TYPE = "image-gen" as const;
+
 export type BuiltInSubagentModelSelectionOverrides = Partial<
-  Record<typeof DEFAULT_SUBAGENT_TYPE | typeof EXPLORE_AGENT_TYPE, ModelSelection>
+  Record<typeof DEFAULT_SUBAGENT_TYPE | typeof EXPLORE_AGENT_TYPE | typeof IMAGE_SUBAGENT_TYPE, ModelSelection>
 >;
 
 export function createBuiltInExploreAgentProfile(
@@ -49,10 +51,7 @@ export function normalizeAgentProfiles(
   options: {
     builtInModelSelectionOverrides?: BuiltInSubagentModelSelectionOverrides;
     /** 选了「跟随主模型」的内置 agent；已有具体覆盖的 agent 以覆盖为准。 */
-    builtInModelInheritParent?: readonly (
-      | typeof DEFAULT_SUBAGENT_TYPE
-      | typeof EXPLORE_AGENT_TYPE
-    )[];
+    builtInModelInheritParent?: readonly BuiltInSubagentName[];
   } = {},
 ): AgentProfile[] {
   const overrides = options.builtInModelSelectionOverrides ?? {};
@@ -72,6 +71,7 @@ export function normalizeAgentProfiles(
       inheritParentModel: inheritParent.has(EXPLORE_AGENT_TYPE),
     }),
   );
+  // 生图能力由 bootstrap 根据本机内置 MCP 决定，残留的模型偏好不能激活它。
   for (const profile of profiles) {
     active.set(profile.name, profile);
   }

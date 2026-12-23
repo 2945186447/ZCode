@@ -342,6 +342,9 @@ importers:
 
   apps/zcode-cli/packages/bootstrap:
     dependencies:
+      '@modelcontextprotocol/server':
+        specifier: 2.0.0
+        version: 2.0.0
       '@zcode/adapters':
         specifier: workspace:*
         version: link:../adapters

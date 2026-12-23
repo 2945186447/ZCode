@@ -33,7 +33,7 @@ contracts instead of being performed by ad hoc string replacement.
 
 ## User Contract
 
-- A user can create `.zcode/commands/review.md` and invoke it as `/review`.
+- A user can create `.zcode/commands/review.md` and invoke it as `/review`. In the YZ context (`ZCODE_PRODUCT_DATA_DIR=.yzcode`), native discovery instead uses `<project>/.yzcode/commands` (also for additional directories) and `<ZCODE_DATA_BASE_DIR or user home>/.yzcode/commands`, never the other product's native roots. The YZ user enable overrides are read from the same user product root's `cli/config.json`. Neutral `.agents/commands` and existing discovery precedence stay unchanged.
 - A user can create `.claude/commands/review.md` and invoke it as `/review`
   when Claude compatibility is enabled.
 - A user can create `.agents/commands/review.md` and invoke it as `/review`

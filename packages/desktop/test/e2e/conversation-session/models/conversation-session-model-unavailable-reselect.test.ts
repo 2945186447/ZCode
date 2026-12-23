@@ -147,6 +147,19 @@ describe("会话模型从 Registry 下架后提示重选 E2E", () => {
       timeout: 15000,
       timeoutMsg: "重选可用模型后发送按钮仍不可用",
     });
+    // 改选后还未发送；重新订阅原会话时不能从上一轮恢复出已下架的 Provider。
+    await browser.refresh();
+    await waitForV4ConversationState(
+      (snapshot) => snapshot.sessionId === sessionId && snapshot.state === "idle",
+      "重新订阅后没有回到原会话",
+      60000,
+    );
+    await waitForUpstreamModelSelected(MODEL_ID, {
+      includePlainModelFallback: false,
+      providerId: fallback.id,
+    });
+    expect(await bannerContains(UNAVAILABLE_BANNER_TEXT)).toBe(false);
+
     const recoveredMarker = `E2E_MODEL_UNAVAILABLE_RECOVERED_${runId}`;
     await setV4ComposerText("");
     await sendV4Prompt(buildPrompt(recoveredMarker));

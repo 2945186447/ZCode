@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createWorkspaceHookBundleSnapshot } from "@zcode/contracts";
 import {
   buildWorkspaceHookBundleSnapshot,
@@ -63,10 +63,37 @@ async function snapshot(workspace: string) {
 }
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
 describe("real workspace Hook review mutation port", () => {
+  it("toggles only the YZCode Hook file in a workspace with both products", async () => {
+    const { workspace, configPath } = makeWorkspace();
+    const standalone = readFileSync(configPath, "utf8");
+    const yzDirectory = join(workspace, ".yzcode");
+    const yzPath = join(yzDirectory, "config.json");
+    mkdirSync(yzDirectory);
+    writeFileSync(yzPath, standalone.replace("echo reviewed", "echo yz-reviewed"));
+    vi.stubEnv("ZCODE_PRODUCT_DATA_DIR", ".yzcode");
+    const current = await snapshot(workspace);
+    expect(current.sourceFiles).toMatchObject([
+      { canonicalPath: yzPath, configFileKind: ".yzcode/config.json", editable: true },
+    ]);
+    const port = createWorkspaceHookReviewMutationPort({
+      workingDirectory: workspace,
+      workspaceIdentity: current.workspaceIdentity,
+      runtimeRoot,
+    });
+    const next = await port.toggle(
+      { snapshot: current, reviewItemId: current.hooks[0]!.reviewItemId, enabled: false },
+      () => undefined,
+    );
+    expect(next.hooks).toMatchObject([{ declarationEnabled: false }]);
+    expect(JSON.parse(readFileSync(yzPath, "utf8")).hooks.events.SessionStart[0].hooks[0])
+      .toMatchObject({ command: "echo yz-reviewed", enabled: false });
+    expect(readFileSync(configPath, "utf8")).toBe(standalone);
+  });
   it("在同一 lock 内 preflight 当前 bundle、atomic write、commit callback、rebuild next snapshot", async () => {
     const { workspace, configPath } = makeWorkspace();
     const current = await snapshot(workspace);

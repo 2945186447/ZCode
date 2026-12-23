@@ -26,6 +26,7 @@
     "lint:fix": "oxlint --write src"
   },
   "dependencies": {
+    "@modelcontextprotocol/server": "2.0.0",
     "@zcode/adapters": "workspace:*",
     "@zcode/contracts": "workspace:*",
     "@zcode/core": "workspace:*",

@@ -17,14 +17,13 @@ import type {
   TransportContext,
 } from "@zcode/server/source-server/transportAdapter.js";
 
-const SERVER_ROOT_SHELL = '"$HOME/.zcode/server"';
-const SERVER_BIN_SHELL = '"$HOME/.zcode/server/bin/zcode"';
-const SERVER_CURRENT_SHELL = `${SERVER_ROOT_SHELL}/current.json`;
-const SERVER_STATUS_SHELL = `${SERVER_ROOT_SHELL}/run/status.json`;
-const SERVER_DOWNGRADE_SHELL = `${SERVER_ROOT_SHELL}/downgrade.json`;
 const SOURCE_SERVER_PROBE_MARKER_PREFIX = "__ZCODE_PROBE_";
 
-function buildSourceServerProbeCommand(includeReleaseIdentity: boolean): string {
+function buildSourceServerProbeCommand(rootShell: string, includeReleaseIdentity: boolean): string {
+  const binShell = `${rootShell}/bin/zcode`;
+  const currentShell = `${rootShell}/current.json`;
+  const statusShell = `${rootShell}/run/status.json`;
+  const downgradeShell = `${rootShell}/downgrade.json`;
   return [
     "set +e",
     `printf '${SOURCE_SERVER_PROBE_MARKER_PREFIX}PLATFORM__\\n'`,
@@ -34,7 +33,7 @@ function buildSourceServerProbeCommand(includeReleaseIdentity: boolean): string 
     `printf '${SOURCE_SERVER_PROBE_MARKER_PREFIX}ARCH__\\n'`,
     "uname -m || exit $?",
     `printf '${SOURCE_SERVER_PROBE_MARKER_PREFIX}ROOT__\\n'`,
-    `printf '%s\\n' ${SERVER_ROOT_SHELL}`,
+    `printf '%s\\n' ${rootShell}`,
     `printf '${SOURCE_SERVER_PROBE_MARKER_PREFIX}KERNEL__\\n'`,
     "if [ -r /proc/sys/kernel/ostype ]; then cat /proc/sys/kernel/ostype; else printf '\\n'; fi",
     `printf '${SOURCE_SERVER_PROBE_MARKER_PREFIX}LIBC__\\n'`,
@@ -42,23 +41,23 @@ function buildSourceServerProbeCommand(includeReleaseIdentity: boolean): string 
     // 因为 Debian 等 glibc 系统安装 musl 包后也会有 /lib/ld-musl-*.so.1。macOS 两项都没有输出。
     "if libc_version=$(getconf GNU_LIBC_VERSION 2>/dev/null); then printf '%s\\n' \"$libc_version\"; else for musl_loader in /lib/ld-musl-*.so.1; do if [ -e \"$musl_loader\" ]; then printf 'musl\\n'; break; fi; done; fi",
     `printf '${SOURCE_SERVER_PROBE_MARKER_PREFIX}INSTALLED__\\n'`,
-    `if [ -f ${SERVER_BIN_SHELL} ]; then printf '1\\n'; else printf '0\\n'; fi`,
+    `if [ -f ${binShell} ]; then printf '1\\n'; else printf '0\\n'; fi`,
     ...(includeReleaseIdentity
       ? [
           `printf '${SOURCE_SERVER_PROBE_MARKER_PREFIX}RELEASE__\\n'`,
-          `if [ -r ${SERVER_CURRENT_SHELL} ]; then cat ${SERVER_CURRENT_SHELL}; fi`,
+          `if [ -r ${currentShell} ]; then cat ${currentShell}; fi`,
         ]
       : []),
     `printf '${SOURCE_SERVER_PROBE_MARKER_PREFIX}RELEASEID__\\n'`,
-    `if [ -r ${SERVER_CURRENT_SHELL} ]; then sed -n 's/^[[:space:]]*"releaseId"[[:space:]]*:[[:space:]]*"\\([^"]*\\)".*/\\1/p' ${SERVER_CURRENT_SHELL} | head -n 1; fi`,
+    `if [ -r ${currentShell} ]; then sed -n 's/^[[:space:]]*"releaseId"[[:space:]]*:[[:space:]]*"\\([^"]*\\)".*/\\1/p' ${currentShell} | head -n 1; fi`,
     `printf '${SOURCE_SERVER_PROBE_MARKER_PREFIX}DOWNGRADE__\\n'`,
-    `if [ -r ${SERVER_DOWNGRADE_SHELL} ]; then tr -d '\\r\\n' < ${SERVER_DOWNGRADE_SHELL}; printf '\\n'; fi`,
+    `if [ -r ${downgradeShell} ]; then tr -d '\\r\\n' < ${downgradeShell}; printf '\\n'; fi`,
     `printf '${SOURCE_SERVER_PROBE_MARKER_PREFIX}VERSION__\\n'`,
-    `if [ -r ${SERVER_CURRENT_SHELL} ]; then sed -n 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"\\([^"]*\\)".*/\\1/p' ${SERVER_CURRENT_SHELL} | head -n 1; fi`,
+    `if [ -r ${currentShell} ]; then sed -n 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"\\([^"]*\\)".*/\\1/p' ${currentShell} | head -n 1; fi`,
     `printf '${SOURCE_SERVER_PROBE_MARKER_PREFIX}STATUS__\\n'`,
     // Bug 原因：每次 probe 启动两次完整 Server CLI，冷缓存时仅版本/状态读取就会耗尽
     // 10 秒启动预算。current/status 是 CLI 自身的权威持久化文件；status 仅在 PID 仍存活时复用。
-    `if [ -r ${SERVER_STATUS_SHELL} ]; then status_pid=$(sed -n 's/^[[:space:]]*"pid"[[:space:]]*:[[:space:]]*\\([0-9][0-9]*\\).*/\\1/p' ${SERVER_STATUS_SHELL} | head -n 1); if [ -n "$status_pid" ] && kill -0 "$status_pid" 2>/dev/null; then tr -d '\\r\\n' < ${SERVER_STATUS_SHELL}; printf '\\n'; fi; fi`,
+    `if [ -r ${statusShell} ]; then status_pid=$(sed -n 's/^[[:space:]]*"pid"[[:space:]]*:[[:space:]]*\\([0-9][0-9]*\\).*/\\1/p' ${statusShell} | head -n 1); if [ -n "$status_pid" ] && kill -0 "$status_pid" 2>/dev/null; then tr -d '\\r\\n' < ${statusShell}; printf '\\n'; fi; fi`,
     `printf '${SOURCE_SERVER_PROBE_MARKER_PREFIX}END__\\n'`,
   ].join("; ");
 }
@@ -126,6 +125,7 @@ function readDowngradedFrom(markerText: string, currentReleaseId: string): strin
 export async function probeSourceServer(
   backend: IRemoteBackend,
   context: TransportContext,
+  rootShell: string,
   options: SourceServerProbeOptions,
 ): Promise<SourceServerProbeResult> {
   throwIfAborted(context.signal);
@@ -133,7 +133,9 @@ export async function probeSourceServer(
   // 串行会超出 10 秒预算，并发又会在首次握手期触发 Bad packet length。一个只读 POSIX channel
   // 同时给三种 Backend 使用，既保留 Adapter 合同，也把 probe 收敛为单次远端 round-trip。
   const result = await collectCommand(
-    await backend.exec(buildSourceServerProbeCommand(options.includeReleaseIdentity === true)),
+    await backend.exec(
+      buildSourceServerProbeCommand(rootShell, options.includeReleaseIdentity === true),
+    ),
   );
   if (result.exitCode !== 0) {
     // Bug 原因：Docker 的 `docker exec` 在 daemon 不可用时也只是退出码 1，与远端脚本失败无法区分，

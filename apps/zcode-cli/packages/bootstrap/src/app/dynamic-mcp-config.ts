@@ -4,7 +4,10 @@ import {
   type McpConfigurationSourceOptions,
 } from "@zcode/adapters/mcp";
 import { resolvePath, type ConfigResult } from "@zcode/adapters/config";
-import { discoverWorkspaceHookConfigPathsAsync } from "@zcode/shared/workspace-hook-discovery";
+import {
+  discoverWorkspaceHookConfigPathsAsync,
+  getWorkspaceConfigPath,
+} from "@zcode/shared/workspace-hook-discovery";
 import type { AgentRuntimeConfig } from "@zcode/core";
 import type { Logger, McpServerConfig, PluginLoadOutcome } from "@zcode/contracts";
 import type { ZCodeAppOptions } from "./types.js";
@@ -43,11 +46,7 @@ export async function createAppMcpConfigurationSource(input: {
     userConfigPath: userPath,
     fallbackPaths: {
       ...(userPath ? { [userPath]: join(resolvePath("~/"), ".agents", "mcp.json") } : {}),
-      [join(workingDirectory, ".zcode", "config.json")]: join(
-        workingDirectory,
-        ".agents",
-        "mcp.json",
-      ),
+      [getWorkspaceConfigPath(workingDirectory)]: join(workingDirectory, ".agents", "mcp.json"),
     },
     pluginStorageRoot: options.pluginStorageRoot ?? getPluginStorageRoot(input.cliStorageRoot),
     pluginRoots: input.pluginOutcome.plugins,

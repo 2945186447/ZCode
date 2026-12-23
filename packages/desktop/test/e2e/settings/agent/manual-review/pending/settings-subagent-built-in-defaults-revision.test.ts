@@ -48,6 +48,13 @@ describe("Settings 内置模型默认值修订 E2E", () => {
       timeoutMsg: "设置页没有出现 subagents 分区入口",
     });
 
+    const imageAgent = $(sel(testId(TID_SUBAGENT_ROW, "gpt-image")));
+    await imageAgent.waitForDisplayed({ timeout: 15_000 });
+    await expect(imageAgent).toHaveText(
+      expect.stringContaining("Only for explicit image generation or editing"),
+    );
+    await expect(imageAgent.$('button[role="switch"]')).not.toExist();
+
     for (const name of ["general-purpose", "Explore"]) {
       const row = $(sel(testId(TID_SUBAGENT_ROW, name)));
       await row.waitForDisplayed({ timeout: 15_000 });

@@ -4,7 +4,8 @@ import { resolveZCodePlugins } from "./plugins.js";
 import { createMcpTransportFetch } from "@zcode/adapters";
 import { createSharedZCodeCredentialStore } from "@zcode/adapters/auth";
 import { createCredentialCipherBridge } from "@zcode/shared/credential-security";
-import { credentialCipherReplySchema, zcodeProtocolMethods } from "@zcode/shared";
+import { credentialCipherReplySchema, RUOYI_IMAGE_MCP_NAME, zcodeProtocolMethods } from "@zcode/shared";
+import { createRuoyiImageTransport } from "./zcode-protocol/ruoyi-image-mcp.js";
 import { createConfig, resolvePath } from "@zcode/adapters/config";
 import type { McpElicitationPort, McpNotificationPort } from "@zcode/contracts";
 import { createNodeModelSelectionFacade } from "@zcode/provider-node";
@@ -352,6 +353,7 @@ export async function runZCodeProtocolAgent(
       requestMcpElicitation: McpElicitationPort["requestElicitation"];
       handleMcpNotification: McpNotificationPort["onNotification"];
     } | null = null;
+    const ruoyiImageMcpEnabled = (options.env ?? process.env).ZCODE_RUOYI_IMAGE_MCP === "1";
     mcpConnectionPool =
       configResult.config.features.mcp === false
         ? undefined
@@ -381,9 +383,25 @@ export async function runZCodeProtocolAgent(
               logger,
             }),
             officialMcpAuth,
+            ...(ruoyiImageMcpEnabled
+              ? {
+                  createInProcessTransport: createRuoyiImageTransport(() => officialMcpAuthContext),
+                }
+              : {}),
             telemetry: mcpTelemetryTracker,
             workingDirectory: options.cwd,
           });
+    const builtInMcpServers: ZCodeAppOptions["builtInMcpServers"] =
+      ruoyiImageMcpEnabled && mcpConnectionPool
+        ? {
+            [RUOYI_IMAGE_MCP_NAME]: {
+              type: "in-process",
+              source: { kind: "builtin" },
+              timeoutMs: 310_000,
+              alwaysLoad: true,
+            },
+          }
+        : undefined;
     mcpPort = mcpConnectionPool?.acquireLease({ leaseId: "protocol-settings" });
     mcpToolCatalogPort = mcpConnectionPool
       ? createInMemoryMcpToolCatalog({ platform: process.platform })
@@ -415,6 +433,7 @@ export async function runZCodeProtocolAgent(
             ...(telemetryDeviceMid ? { ZCODE_TELEMETRY_DEVICE_MID: telemetryDeviceMid } : {}),
           },
           ...(nodeReplBrowserBroker ? { nodeReplBrowserBroker } : {}),
+          builtInMcpServers,
           ...(mcpConnectionPool
             ? {
                 mcpPortFactory: () =>
@@ -442,6 +461,7 @@ export async function runZCodeProtocolAgent(
       env: options.env,
       loggerFactory,
       mcpPort,
+      builtInMcpServers,
       mcpTelemetry: mcpTelemetryTracker,
       sessionStore,
       sessionDataFiles: createNodeSessionDataFiles({

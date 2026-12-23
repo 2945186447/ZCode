@@ -74,6 +74,17 @@ describe("设置项模糊搜索", () => {
     await clearAppData();
   });
 
+  it("从常规设置打开职业引导，关闭后返回设置", async () => {
+    const button = anchor("settings.onboarding").$("button");
+    await button.scrollIntoView();
+    await button.click();
+    const onboarding = $('[data-testid="onboarding-page"]');
+    await onboarding.waitForDisplayed();
+    await browser.keys("Escape");
+    await onboarding.waitForDisplayed({ reverse: true });
+    await expect(page()).toHaveAttribute("data-active-section", "general");
+  });
+
   it("SS01：搜索具体设置名称、拼音、英文与说明，显示所属分类", async () => {
     await openSearch();
     for (const query of [

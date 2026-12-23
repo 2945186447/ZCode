@@ -8,10 +8,10 @@
 首版契约已确认：专属当前用户接口仅依据 RuoYi 当前登录身份返回本人配置，不接收 `userId`，并与管理接口分离。已绑定时 `data` 至少包含 `available: true`、服务端配置的 `gatewayBaseUrl` 和明文字段 `apiKey`；未绑定时返回 `{"code":200,"msg":"操作成功","data":{"available":false,"reason":"NOT_BOUND"}}`，不返回 Key。按用户决定，仅内网首版，禁用/解绑/轮换客户端清理暂不考虑。此契约确认不是后端实现授权。
 
 ## Next Step
-进入最终 Electron/Host 运行时验收：验证 RuoYi 登录/恢复/退出、普通 Personal/API Key 模型请求、Settings、远程 workspace、通用 MCP，并抓取桌面请求确认官方 OAuth/订阅消费者均未触发。兼容性请求（force-update/公开 ClientConfig）单独记录，不再继续盲删源码。
+用户刚重跑 `pnpm dev:desktop` 并报告窗口未打开，编译错误指向 `cold-event-merge.ts:777` 的未定义 `durableTurnIds`；本轮已修复并通过 CLI 包 typecheck 与冷合并测试，但没有重跑 Electron。下一步请用户确认当前源码下 `pnpm dev:desktop` 是否成功启动；之后再做真实同账号重登验收：会话改选仍可用模型 B、不发送消息、退出重登并打开同一会话，确认保留 B；另验 B 真下架仍提示重选。
 
 ## Current Phase
-Phase 6（先剥离 ZCode 官方账号身份门禁；订阅与官方权益按能力另行处置）
+Phase 8（会话模型恢复已修复，待桌面实测）；Phase 6 的账号依赖剥离仍按原阶段跟踪。
 
 ## Phases
 
@@ -89,6 +89,11 @@ Phase 3 的最小契约现已由用户确认，管理接口继续独立，桌面
 - [ ] 验证重启、离线、401、无分配、Key 更新/解绑、换号隔离、模型调用
 - [ ] 检查后台不再调用被移除的官方账号服务；记录检查证据和剩余问题
 - **Status:** pending
+
+### Phase 8: Verify model recovery after RuoYi re-login
+- [x] 复现并修复 V4 冷恢复丢弃最后一次选模事件；CLI 专项回归通过。
+- [ ] 真实同账号退出并重新登录后恢复原会话；同时验证模型实际下架仍提示重选。
+- **Status:** in_progress
 
 ## Decisions Made
 - RuoYi 是唯一账号身份，不适配成 ZCode OAuth，不写 `zcodejwttoken`。

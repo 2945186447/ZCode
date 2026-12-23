@@ -2,6 +2,8 @@
 
 官网 `/coding-plan` 页面只允许 ZCode App WebView 内嵌访问，App 打开时必须携带 `embedded=app`，并通过 WebView 注入当前 provider 的购买凭据。
 
+此流程仅适用于提供官方账号的构建。YZCode 桌面不创建购买 WebView，也不处理官方支付回跳；外部工作区和分享导入路由不受影响。
+
 同步链路：
 
 ```text

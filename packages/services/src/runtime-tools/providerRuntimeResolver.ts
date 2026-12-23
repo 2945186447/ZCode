@@ -71,8 +71,8 @@ export function buildCleanEnv(
   }
   Object.assign(env, buildRuntimeProcessEnvPatch(env));
   if (extra) Object.assign(env, extra);
-  const isYzProduct = process.env.ZCODE_PRODUCT_DATA_DIR === ".yzcode";
-  if (isYzProduct) {
+  const usesDesktopDataDirectory = process.env.ZCODE_PRODUCT_DATA_DIR === ".yzcode";
+  if (usesDesktopDataDirectory) {
     // YZ 不改 HOME；显式下发同一个产品根，防止 CLI 的旧 storage.dir 指向上游数据。
     env.ZCODE_DATA_BASE_DIR = getDataBaseDir();
     env.ZCODE_PRODUCT_DATA_DIR = ".yzcode";

@@ -101,9 +101,13 @@ export function useRemoteConnectionForm({
     [isLocalDevelopmentRuntime, isWindowsDesktop],
   );
 
-  const resetAssetInstallModeForNewFlow = useEffectEvent(() => {
-    // 打开不一定代表新建：收起恢复必须保留当前线路的下载选择。
-    if (!preserveDraftOnOpen) setAssetInstallMode(DEFAULT_REMOTE_ASSET_INSTALL_MODE);
+  const resetDraftForNewFlow = useEffectEvent(() => {
+    // 恢复收起的表单不是新建；仅在既有打开/预设切换时机读取草稿保留标志。
+    if (preserveDraftOnOpen) return;
+    setAssetInstallMode(DEFAULT_REMOTE_ASSET_INSTALL_MODE);
+    setSelectedSshConfigAlias(null);
+    if (preferredKind && availableKinds.includes(preferredKind)) setKind(preferredKind);
+    if (preferredWslDistro !== undefined) setWslDistro(preferredWslDistro);
   });
 
   useEffect(() => {
@@ -124,11 +128,10 @@ export function useRemoteConnectionForm({
 
     // 产品决策：资源下载方式只属于当前 SSH 线路，不再形成全局或“上次选择”偏好。
     // 弹窗常驻挂载，只有新流程恢复默认值；收起后的同一线路继续使用当前选择。
-    resetAssetInstallModeForNewFlow();
+    resetDraftForNewFlow();
     setSshConfigAliasesLoading(false);
     setSshConfigAliasesLoaded(false);
     setSshConfigAliasesError("");
-    if (!preserveDraftOnOpen) setSelectedSshConfigAlias(null);
     setWslOptionsLoaded(false);
     setWslOptionsLoading(false);
     setWslOptionsError("");
@@ -138,12 +141,6 @@ export function useRemoteConnectionForm({
     setDockerOptionsLoading(false);
     setDockerOptionsError("");
     setDockerContainers([]);
-    if (!preserveDraftOnOpen && preferredKind && availableKinds.includes(preferredKind)) {
-      setKind(preferredKind);
-    }
-    if (!preserveDraftOnOpen && preferredWslDistro !== undefined) {
-      setWslDistro(preferredWslDistro);
-    }
   }, [availableKinds, open, preferredKind, preferredWslDistro]);
 
   const refreshDockerContainers = useCallback(

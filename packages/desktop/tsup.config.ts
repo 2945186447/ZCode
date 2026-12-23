@@ -3,7 +3,6 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { defineConfig } from "tsup";
 import { getBuildMetadata } from "./scripts/build-metadata.mjs";
-import { resolveDesktopProductFlavor } from "./scripts/desktop-product-identity.mjs";
 const { copyGenUiRuntimeAssets } = await import(
   pathToFileURL(resolve(import.meta.dirname, "scripts/gen-ui-runtime-assets.mjs")).href
 );
@@ -21,15 +20,13 @@ const buildTimeConfigDefines = createBuildTimeConfigDefines(
 
 const buildMetadata = getBuildMetadata();
 
-export function resolveYzRuoyiBaseUrl(value: string | undefined): string {
-  const url = new URL(value?.trim() || "http://localhost:8080");
+export function resolveYzRuoyiBaseUrl(value: string | undefined, configuredValue?: string): string {
+  const url = new URL(value?.trim() || configuredValue?.trim() || "http://localhost:8080");
   if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) {
     throw new Error("YZ_RUOYI_BASE_URL must be an HTTP(S) URL without credentials");
   }
   return url.toString().replace(/\/+$/, "");
 }
-const yzRuoyiBaseUrl = resolveYzRuoyiBaseUrl(process.env.YZ_RUOYI_BASE_URL);
-
 function resolveZCodeEnv(value: string | undefined): "test" | "production" {
   return value?.trim().toLowerCase() === "production" ? "production" : "test";
 }
@@ -45,7 +42,7 @@ function loadEnvFiles(): Record<string, string> {
   }
   for (const file of files) {
     if (existsSync(file)) {
-      for (const line of readFileSync(file, "utf-8").split("\n")) {
+      for (const line of readFileSync(file, "utf-8").split(/\r?\n/)) {
         const match = line.match(/^(\w+)=(.*)$/);
         if (match) vars[match[1]] = match[2];
       }
@@ -76,13 +73,12 @@ function loadEnvFiles(): Record<string, string> {
 }
 
 const env = loadEnvFiles();
+const yzRuoyiBaseUrl = resolveYzRuoyiBaseUrl(
+  process.env.YZ_RUOYI_BASE_URL,
+  env.ZCODE_RUOYI_BASE_URL,
+);
 const { environment: zcodeEnv } = await loadBuiltinProviderConfig();
-// 安装包身份与后端环境分轴：ZCODE_PREVIEW_IDENTITY=1 让生产后端的构建仍以 ZCode Preview 身份打包运行。
-const zcodeProductFlavor = resolveDesktopProductFlavor({
-  ...process.env,
-  ZCODE_ENV: zcodeEnv,
-});
-console.log(`[tsup] ZCODE_ENV=${zcodeEnv} ZCODE_PRODUCT_FLAVOR=${zcodeProductFlavor}`);
+console.log(`[tsup] ZCODE_ENV=${zcodeEnv}`);
 
 function parseCsvEnv(value: string | undefined): string[] {
   return (value ?? "")
@@ -210,14 +206,13 @@ export function resolvePreinstalledToolsTestBuild(
 function createSharedDefines() {
   return {
     __ZCODE_PREINSTALL_TEST_BUILD__: JSON.stringify(resolvePreinstalledToolsTestBuild(process.env)),
-    __YZ_BRAND_BUILD__: JSON.stringify(process.env.YZ_BRAND_BUILD === "1"),
     __YZ_RUOYI_BASE_URL__: JSON.stringify(yzRuoyiBaseUrl),
     __ZCODE_VERSION__: JSON.stringify(buildMetadata.appVersion),
     __ZCODE_MIN_COMPATIBLE_VERSION__: JSON.stringify(buildMetadata.minCompatibleVersion),
     __ZCODE_COMMIT__: JSON.stringify(buildMetadata.buildCommitId),
     __ZCODE_BUILD_TIME__: JSON.stringify(buildMetadata.buildTime),
+    __ZCODE_PRODUCT_FLAVOR__: JSON.stringify("production"),
     __ZCODE_ENV__: JSON.stringify(zcodeEnv),
-    __ZCODE_PRODUCT_FLAVOR__: JSON.stringify(zcodeProductFlavor),
     ...buildTimeConfigDefines,
     // Computer Use Helper build identity — helperInstaller 读它决定下载哪个 Helper bundle。
     // 缺失时 installer 抛 "Packaged ZCode is missing its embedded Computer Use Helper build identity"。

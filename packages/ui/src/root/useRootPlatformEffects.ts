@@ -35,6 +35,7 @@ export function useRootPlatformEffects({
   initialTaskDraft,
   clientMode = "desktop-continuous",
   canBootstrapInitialWorkspace = true,
+  workspaceAccessBlocked = false,
   addTab,
   setIsBootstrappingInitialWorkspace,
   platform,
@@ -65,6 +66,7 @@ export function useRootPlatformEffects({
   initialTaskDraft?: CreateTaskOptions;
   clientMode?: ZCodeTaskClientMode;
   canBootstrapInitialWorkspace?: boolean;
+  workspaceAccessBlocked?: boolean;
   addTab: (
     workspacePath: string,
     options?: {
@@ -201,11 +203,13 @@ export function useRootPlatformEffects({
 
   useEffect(() => {
     const disposeFocusTab = platform.onFocusTab((path: string) => {
+      if (workspaceAccessBlocked) return;
       logger.info("[Root] onFocusTab:", path);
       // 跨窗口打开由目标窗口完成项目接纳，避免只激活目录后留下未归类草稿。
       void openWorkspacePath(path, false);
     });
     const disposeNewTab = platform.onNewTab(() => {
+      if (workspaceAccessBlocked) return;
       logger.info("[Root] onNewTab");
       setWorkspaceActionError(null);
       // 新标签过去会打开工作区中间页，导致启动/快捷键都可能进入中间页。
@@ -214,14 +218,17 @@ export function useRootPlatformEffects({
     });
     // 新建回调包含当前语言；同步更新订阅，避免快捷键展示切换语言前的错误提示。
     const disposeNewTask = platform.onNewTask(() => {
+      if (workspaceAccessBlocked) return;
       startNewTaskFromActiveWorkspace("onNewTask");
     });
     const disposeOpenWorkspace = platform.onOpenWorkspace(() => {
+      if (workspaceAccessBlocked) return;
       logger.info("[Root] onOpenWorkspace");
       openWorkspace();
     });
     const disposeOpenWorkspacePath = platform.onOpenWorkspacePath
       ? platform.onOpenWorkspacePath((path: string) => {
+          if (workspaceAccessBlocked) return;
           if (!allowOpenWorkspace) {
             logger.info("[Root] 当前模式不支持通过 deep link 打开文件夹，已忽略请求");
             return;
@@ -266,6 +273,7 @@ export function useRootPlatformEffects({
         })
       : () => {};
     const disposeNotificationClick = platform.onTaskNotificationClick((taskId: string) => {
+      if (workspaceAccessBlocked) return;
       logger.info("[Root] onTaskNotificationClick:", taskId);
       // 遍历所有 workspace 找到 taskId 所属的 workspace，然后激活对应 tab 并切换任务
       const workspaces = useZCodeSessionStore.getState().workspaces;
@@ -348,8 +356,15 @@ export function useRootPlatformEffects({
     activeWorkspaceIdentity,
     activeWorkspacePath,
     platform,
+    activateTabByPath,
+    allowOpenWorkspace,
+    intl,
+    openWorkspace,
+    openWorkspacePath,
+    setWorkspaceActionError,
     startNewTaskFromActiveWorkspace,
     tabs,
+    workspaceAccessBlocked,
   ]);
 
   useEffect(() => {
@@ -357,7 +372,7 @@ export function useRootPlatformEffects({
     if (!pending || !baseServices || activeShareImportRef.current || importOperationRef.current) {
       return;
     }
-    if (isRestoringOAuthSession) {
+    if (isRestoringOAuthSession || workspaceAccessBlocked) {
       return;
     }
 
@@ -562,6 +577,7 @@ export function useRootPlatformEffects({
     isRestoringOAuthSession,
     locale,
     shareImportRevision,
+    workspaceAccessBlocked,
     composerClientNamespace,
   ]);
 

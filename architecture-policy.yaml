@@ -769,6 +769,7 @@ modules:
       - apps/zcode-cli/packages/adapters/src/mcp/config-loader.ts
       - apps/zcode-cli/packages/adapters/src/mcp/transport-errors.ts
       - apps/zcode-cli/packages/bootstrap/src/app/dynamic-mcp-config.ts
+      - apps/zcode-cli/packages/bootstrap/src/zcode-protocol/ruoyi-image-mcp.ts
       - apps/zcode-cli/packages/core/tests/mcp
       - apps/zcode-cli/packages/core/tests/mcp-runtime-fixture.ts
     managed: true
@@ -781,6 +782,7 @@ modules:
       - apps/zcode-cli/packages/adapters/src/mcp/tool-catalog-cache.ts
       - apps/zcode-cli/packages/adapters/src/mcp/transport-errors.ts
       - apps/zcode-cli/packages/bootstrap/src/app/dynamic-mcp-config.ts
+      - apps/zcode-cli/packages/bootstrap/src/zcode-protocol/ruoyi-image-mcp.ts
       - apps/zcode-cli/packages/core/tests/mcp-runtime-fixture.ts
     layers:
       contract: contract.ts
@@ -2099,6 +2101,7 @@ modules:
       - packages/services/src/ruoyi-auth
     managed: true
     requires:
+      - rpc
       - services
       - shared
     publicEntrypoints:
@@ -2122,6 +2125,10 @@ global:
   acceptedUpstreamSnapshot: scripts/architecture/upstream-snapshot.json
 
 exceptions:
+  - id: desktop-update-menu-shared-labels
+    rule: unmanaged-new-file
+    paths: [ packages/ui/src/lib/desktopUpdateMenu.ts ]
+    reason: 仅共享现有桌面更新菜单的展示规则与文案，不扩展 UI 模块准入范围。
   - id: yz-desktop-bootstrap-and-storage
     rule: unmanaged-new-file
     paths: [ packages/desktop/src/main/yz-main.ts, packages/desktop/src/main/resourceManagerStorage.ts ]

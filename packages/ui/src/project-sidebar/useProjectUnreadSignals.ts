@@ -31,7 +31,8 @@ export function useProjectUnreadSignals(
   const availablePlatform = useOptionalPlatform();
   const platform = observeRemoteViewing ? availablePlatform : null;
   const tabs = useTabStoreApi();
-  const scopeKey = JSON.stringify(scopes);
+  // Controller 自己管理订阅范围；仅 fallback 订阅随 workspace 集合换代。
+  const scopeKey = services.windowControllerService ? null : JSON.stringify(scopes);
   const latestRefresh = useRef(refresh);
   latestRefresh.current = refresh;
   const received = useRef(new Map<string, { updatedAt: number; status: string }>());
@@ -350,7 +351,7 @@ export function useProjectUnreadSignals(
     };
     const subscriptions = services.windowControllerService
       ? [services.windowControllerService.onDynamicTaskUnreadSignal()(receive)]
-      : scopes.map((scope) =>
+      : (JSON.parse(scopeKey ?? "[]") as typeof scopes).map((scope) =>
           services.zcodeTaskService.onDynamicWorkspaceEvent(scope)((event) => {
             if (
               event.type !== "workspace_task_list_changed" ||
@@ -381,5 +382,5 @@ export function useProjectUnreadSignals(
       document.removeEventListener("visibilitychange", onVisibilityChange);
       releaseStatus();
     };
-  }, [services, tabs, platform, services.windowControllerService ? "controller" : scopeKey]);
+  }, [services, tabs, platform, scopeKey]);
 }

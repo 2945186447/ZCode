@@ -98,7 +98,11 @@ import { createPluginFacadeForApp } from "./plugin-facade.js";
 import { resolvePluginRuntimeFeatures } from "./plugin-runtime-features.js";
 import { OFFICIAL_VISUALIZE_PLUGIN_ID } from "./official-plugin-definitions.js";
 import { createSessionFacade } from "./session-facade.js";
-import { resolveAppRuntimeConfig, runtimeConfigLogContext } from "./runtime-config.js";
+import {
+  resolveAppRuntimeConfig,
+  resolveImageAgentProfiles,
+  runtimeConfigLogContext,
+} from "./runtime-config.js";
 import { resolveBundledSkillRoots } from "./bundled-skills.js";
 import { resolveMcpNodeFallbackProvider } from "./mcp-node-fallback.js";
 import { createWorkspaceHookRuntimeSecurity } from "./workspace-hook-trust.js";
@@ -302,10 +306,10 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
             pluginTemplates,
           ).profiles;
     const pluginRuntimeFeatures = resolvePluginRuntimeFeatures(pluginOutcome);
-    const builtInMcpServers = resolveBuiltInNodeReplMcpServers({
-      pluginOutcome,
-      workingDirectory,
-    });
+    const builtInMcpServers = {
+      ...resolveBuiltInNodeReplMcpServers({ pluginOutcome, workingDirectory }),
+      ...options.builtInMcpServers,
+    };
     // 用户目录已在 loader 前完成原地迁移；不能给项目/插件旧身份加内存兼容旁路。
     const subagentProfiles = [...zcodeSubagentProfiles, ...pluginSubagentProfiles];
     const ownsSessionStore = options.sessionStore === undefined;
@@ -1029,22 +1033,23 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
                     ).profiles;
               return {
                 activeAgents: normalizeAgentProfiles(
-                  [
-                    ...(options.runtimeConfig?.subagents?.profiles ?? []),
-                    ...parsed.profiles,
-                    ...pluginProfiles,
-                  ],
+                  resolveImageAgentProfiles(
+                    [
+                      ...(options.runtimeConfig?.subagents?.profiles ?? []),
+                      ...parsed.profiles,
+                      ...pluginProfiles,
+                    ],
+                    options,
+                    mcpConfigurationSource?.getSnapshot() ?? runtimeConfig.mcp ?? {},
+                  ),
                   {
                     builtInModelSelectionOverrides: {
                       ...parsed.builtInModelSelectionOverrides,
                       ...options.runtimeConfig?.subagents?.builtInModelSelectionOverrides,
                     },
-                    builtInModelInheritParent: [
-                      ...parsed.builtInModelInheritParent,
-                      ...(options.runtimeConfig?.subagents?.builtInModelInheritParent ?? []),
-                    ].filter(
+                    builtInModelInheritParent: parsed.builtInModelInheritParent.filter(
                       (name) =>
-                        !options.runtimeConfig?.subagents?.builtInModelSelectionOverrides?.[name],
+                        name === "general-purpose" || name === "Explore",
                     ),
                   },
                 ),

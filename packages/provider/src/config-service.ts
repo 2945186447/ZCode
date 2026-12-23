@@ -57,6 +57,8 @@ export interface CreatePersonalProviderInput {
   readonly providerName?: string;
   readonly locale?: ProviderTemplateLocale;
   readonly initialConfig?: ProviderConfig;
+  /** Host 内部保留身份，不由设置界面传入。 */
+  readonly reservedProviderId?: ProviderId;
 }
 
 /** Facade 提供的 Host 内部成员事实；不得接受 Renderer 自报的模型名单。 */
@@ -236,7 +238,8 @@ export class ProviderConfigService implements ProviderSource<ProviderConfigSnaps
     let createdProviderId: ProviderId | undefined;
     await this.#updatePersonal((current) => {
       const occupied = new Set([...zcodeBuiltin.providers.keys(), ...current.providers.keys()]);
-      const providerId = nextPersonalProviderId(occupied, templateId);
+      const providerId = input.reservedProviderId ?? nextPersonalProviderId(occupied, templateId);
+      if (occupied.has(providerId)) throw new Error(`Provider 已存在: ${providerId}`);
       createdProviderId = providerId;
       const effectiveProviders = resolvePersonalProviderBaselines(zcodeBuiltin, current.providers);
       const label = nextPersonalProviderLabel(
@@ -273,9 +276,108 @@ export class ProviderConfigService implements ProviderSource<ProviderConfigSnaps
     return Object.freeze({ providerId: createdProviderId });
   }
 
-  deletePersonalProvider(providerId: ProviderId): Promise<ProviderConfigLayerSnapshot> {
+  /** 仅供 Host：原子替换或清理指定命名空间的托管配置与模型。 */
+  async replaceManagedPersonalProvider(
+    namespace: string,
+    input?: {
+      readonly name: string;
+      readonly config: ProviderConfig;
+      readonly modelIds: readonly ModelId[];
+    },
+  ): Promise<ProviderConfigLayerSnapshot> {
+    const scope = normalizeId("namespace", namespace);
+    const prefix = `${scope}:`;
+    const isManaged = (id: ProviderId) => id === scope || id.startsWith(prefix);
+    const name = input && normalizeId("providerName", input.name);
+    const key = name?.toLocaleLowerCase();
+    const providerId = key ? `${prefix}${key}` : undefined;
+    const modelIds = uniqueInOrder(input?.modelIds.map((id) => normalizeId("modelId", id)) ?? []);
+    const builtin = await this.#zcodeBuiltinSource.read();
+    return this.#updatePersonal((current) => {
+      const effective = resolvePersonalProviderBaselines(builtin, current.providers);
+      const matchesName = (label?: string | null) =>
+        key !== undefined && label?.trim().toLocaleLowerCase() === key;
+      if (
+        providerId &&
+        (builtin.providers.has(providerId) ||
+          effective
+            .rules()
+            .some(
+              (rule) => builtin.providers.has(rule.providerId) && matchesName(rule.providerName),
+            ))
+      ) {
+        throw new Error(`托管 Provider 与内置 Provider 冲突: ${name}`);
+      }
+      // 通用创建会对重名加后缀；下发配置要按规范化名称接管同名个人条目。
+      const replacedIds = new Set(
+        current.providers
+          .rules()
+          .filter(
+            (rule) =>
+              !builtin.providers.has(rule.providerId) &&
+              (isManaged(rule.providerId) ||
+                (rule.config.group === "standard-personal" && matchesName(rule.providerName))),
+          )
+          .map((rule) => rule.providerId),
+      );
+      let providers = current.providers;
+      let models = current.models;
+      for (const id of replacedIds) {
+        if (id !== providerId) providers = providers.delete(id);
+        models = models.deleteExactForProvider(id);
+      }
+      const selection = current.defaultModelSelection;
+      const replacesSelection = selection && replacedIds.has(selection.providerId);
+      const sameSelectionProvider =
+        selection &&
+        (selection.providerId === providerId ||
+          selection.providerId === scope ||
+          matchesName(current.providers.getRule(selection.providerId)?.providerName));
+      let providerOrder = current.providerOrder?.filter((id) => !replacedIds.has(id));
+      if (input && providerId && name) {
+        providers = providers.setRule({
+          providerId,
+          providerName: name,
+          config: input.config
+            .overlay(new ProviderConfigValue({ group: "standard-personal" }))
+            .withPersonalModelIds(modelIds)
+            .withModelOrder(modelIds),
+        });
+        for (const id of modelIds) {
+          // 推荐参数由 Registry 按最新 API 和模型规则计算，不固化旧配置。
+          models = models.setExact(providerId, id, new ModelConfig({ enabled: true }), true);
+        }
+        const requested = current.providerOrder?.map((id) =>
+          replacedIds.has(id) ? providerId : id,
+        );
+        providerOrder = normalizeProviderOrder(builtin.providers, providers, requested ?? []);
+      }
+      return {
+        providers,
+        models,
+        providerOrder,
+        ...(replacesSelection
+          ? {
+              defaultModelSelection:
+                providerId && sameSelectionProvider && modelIds.includes(selection.modelId)
+                  ? { ...selection, providerId }
+                  : undefined,
+            }
+          : {}),
+      };
+    });
+  }
+
+  deletePersonalProvider(
+    providerId: ProviderId,
+    options?: { clearConfiguredDefault: boolean },
+  ): Promise<ProviderConfigLayerSnapshot> {
     assertNonEmptyId("providerId", providerId);
     return this.#updatePersonal((current) => ({
+      ...(options?.clearConfiguredDefault &&
+      current.defaultModelSelection?.providerId === providerId
+        ? { defaultModelSelection: undefined }
+        : {}),
       providers: current.providers.delete(providerId),
       models: current.models.deleteExactForProvider(providerId),
       providerOrder: current.providerOrder?.filter((candidate) => candidate !== providerId),

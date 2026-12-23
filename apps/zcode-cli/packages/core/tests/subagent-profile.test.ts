@@ -407,6 +407,16 @@ Review carefully.`,
 });
 
 describe("内置 profile 的「跟随主模型」标记", () => {
+  it("不会仅凭 image-gen 的模型配置注册生图 profile", () => {
+    const profiles = normalizeAgentProfiles([], {
+      builtInModelInheritParent: ["image-gen"],
+      builtInModelSelectionOverrides: {
+        "image-gen": { providerId: "test-provider", modelId: "test-model" },
+      },
+    });
+    expect(profiles.map((profile) => profile.name)).toEqual(["general-purpose", "Explore"]);
+  });
+
   it("builtInModelInheritParent 只给列出的内置 profile 打 inheritParentModel", () => {
     const profiles = normalizeAgentProfiles([], { builtInModelInheritParent: ["Explore"] });
     expect(profiles.find((profile) => profile.name === "Explore")?.inheritParentModel).toBe(true);

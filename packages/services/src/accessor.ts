@@ -21,6 +21,7 @@ import type { IGitCheckpointService } from "./git/gitCheckpoint.js";
 import type { ISystemService } from "./system/system.js";
 import type { ITerminalService } from "./terminal/terminal.js";
 import type { ISettingService } from "./setting/setting.js";
+import type { ICredentialService } from "./credential/credential.js";
 import type { IRuoyiAuthService } from "./ruoyi-auth/contract.js";
 import type { IBroadcastService } from "./broadcast/broadcast.js";
 import type { IZCodeTaskService } from "./session/zcodeTaskService.js";
@@ -40,10 +41,7 @@ import type { IClientConfigService } from "./client-config/clientConfig.js";
 import type { IClientScenesService } from "./client-scenes/clientScenes.js";
 import type { ISkillsService } from "./skills/skills.js";
 import type { ISkillSyncService } from "./skill-sync/skillSync.js";
-import type {
-  IDeviceSyncStateService,
-  IUserConfigSyncService,
-} from "./data-sync/index.js";
+import type { IDeviceSyncStateService, IUserConfigSyncService } from "./data-sync/index.js";
 import type { IProviderProvisioningStatusService } from "./provider-provisioning-status/index.js";
 import type {
   IExtensionGrantsService,
@@ -90,6 +88,8 @@ export interface IServiceAccessor {
   readonly settingService: ISettingService;
   /** Onboarding 完成记录（本地持久化）；旧测试 double / 不支持的 host 可不提供。 */
   readonly onboardingRecordService?: IOnboardingRecordService;
+  // 若依登录不替代通用凭据端口；远端 workspace 仍通过它访问连接凭据。
+  readonly credentialService: ICredentialService;
   readonly ruoyiAuthService: IRuoyiAuthService;
   readonly broadcastService: IBroadcastService;
   readonly zcodeTaskService: IZCodeTaskService;

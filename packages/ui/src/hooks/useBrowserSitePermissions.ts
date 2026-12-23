@@ -31,9 +31,10 @@ export function useBrowserSitePermissions(origin: string, enabled: boolean) {
     };
   }, [origin, platform]);
 
+  const advanceReadGeneration = useCallback(() => ++generation.current, []);
   const refresh = useCallback(async () => {
     if (!enabled || !platform.getEmbeddedBrowserSitePermissions) return;
-    const current = ++generation.current;
+    const current = advanceReadGeneration();
     try {
       const snapshot: EmbeddedBrowserSitePermissionsSnapshot =
         await platform.getEmbeddedBrowserSitePermissions();
@@ -45,15 +46,16 @@ export function useBrowserSitePermissions(origin: string, enabled: boolean) {
       setError(true);
       logger.warn("[browser-permissions] settings read failed", cause);
     }
-  }, [enabled, origin, platform]);
+  }, [advanceReadGeneration, enabled, origin, platform]);
 
   useEffect(() => {
     if (!enabled) return;
     void refresh();
+    // 读取可能由写入后的刷新推进；清理应使当前代次失效，而不是还原订阅时的旧值。
     return () => {
-      generation.current++;
+      advanceReadGeneration();
     };
-  }, [enabled, origin, platform, refresh]);
+  }, [advanceReadGeneration, enabled, origin, platform, refresh]);
 
   async function run(operation: WriteOperation) {
     if (!enabled || !supported || pendingWrite.current) return;

@@ -32,6 +32,14 @@ export type ZCodeRuntimeEnv = "development" | "production" | "test";
 
 type EnvRecord = Record<string, string | undefined>;
 
+export function resolveSkillCommandProductDirs(env: EnvRecord, homeDirectory: string) {
+  const isYz = env.ZCODE_PRODUCT_DATA_DIR?.trim() === ".yzcode";
+  return {
+    productDirectory: isYz ? ".yzcode" : ".zcode",
+    userBaseDirectory: isYz ? env.ZCODE_DATA_BASE_DIR?.trim() || homeDirectory : homeDirectory,
+  };
+}
+
 export function isCuaDevModeRequested(env: EnvRecord = process.env): boolean {
   const explicit = env[ZCODE_CUA_DEV_MODE_ENV_KEY]?.trim().toLowerCase();
   return explicit === "1" || explicit === "true" || explicit === "on";

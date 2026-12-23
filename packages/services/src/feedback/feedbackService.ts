@@ -17,7 +17,6 @@ import { Emitter } from "@zcode/rpc";
 import { arch, platform, release, type as osType } from "node:os";
 
 import type { LocalCredentialService } from "../credential/credentialService.js";
-import type { IOAuthService } from "../oauth/oauth.js";
 import type { FeedbackUploadProgress, IFeedbackService } from "./feedback.js";
 import {
   FeedbackHttpClient,
@@ -32,7 +31,6 @@ const FEEDBACK_ACCESS_TOKEN_KEY = "zcodefeedbackaccesstoken";
 
 export interface CreateFeedbackServiceOptions {
   credentialService: Pick<LocalCredentialService, "load" | "saveIfAbsent" | "deleteIfEquals">;
-  oauthService: IOAuthService;
   apiClient: ApiClient;
   apiBaseUrl?: string;
   enabled?: boolean;

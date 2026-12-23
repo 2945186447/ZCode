@@ -7,8 +7,16 @@ export function useZCodeSessionService(
   preferredRemoteSessionId?: string | null,
   workspaceIdentity?: string | null,
 ): IZCodeSessionService {
-  const services = workspacePath
-    ? useWorkspaceServices(workspacePath, preferredRemoteSessionId, workspaceIdentity)
-    : useServices();
+  const contextServices = useServices();
+  const services = useWorkspaceServices(
+    workspacePath,
+    preferredRemoteSessionId,
+    workspaceIdentity,
+    undefined,
+    {
+      forceUnscoped: !workspacePath,
+      unscopedServices: workspacePath ? undefined : contextServices,
+    },
+  );
   return services.zcodeSessionService;
 }

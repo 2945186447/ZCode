@@ -33,19 +33,22 @@ export function useFreshFills(
         .map((fill) => fill.holeId),
     );
   };
+  const computeFresh = useEffectEvent(compute);
+  const getCurrentFills = useEffectEvent(() => fills);
   const [fresh, setFresh] = useState<ReadonlySet<string>>(compute);
   const key = fills.map((fill) => `${fill.holeId}@${fill.filledAt ?? ""}`).join("\u0000");
   useEffect(() => {
-    const next = compute();
+    const next = computeFresh();
     setFresh(next);
     if (next.size === 0) return undefined;
+    const fills = getCurrentFills();
     const now = Date.now();
     const latest = Math.max(
       ...fills.filter((fill) => next.has(fill.holeId)).map((fill) => fill.filledAt ?? now),
     );
     const timer = setTimeout(() => setFresh(new Set()), Math.max(0, latest + FILL_FRESH_MS - now));
     return () => clearTimeout(timer);
-    // 只按补全的身份与时刻重算（`key`）：`fills` 数组每帧是新引用，按它依赖会让定时器每帧重置。
+    // `key` 表示补全身份/时间变化；Effect Event 读取最新回调与 fills，避免每帧新数组重置计时器。
   }, [key]);
   return fresh;
 }

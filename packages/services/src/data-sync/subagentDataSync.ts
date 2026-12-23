@@ -5,7 +5,6 @@ import {
   BUILT_IN_MODEL_DEFAULTS_REVISION,
   createAgentStateId,
   modelSelectionSchema,
-  parseBuiltInModelInheritParent,
   type BuiltInSubagentModelSelectionOverrides,
   type BuiltInSubagentName,
   type DataSyncImportItem,
@@ -109,7 +108,6 @@ interface ResolvedBuiltInOverride {
  */
 function resolveBuiltInOverrides(
   overrides: BuiltInSubagentModelSelectionOverrides,
-  inheritParent: readonly BuiltInSubagentName[] = [],
 ): Map<string, ResolvedBuiltInOverride> {
   const resolved = new Map<string, ResolvedBuiltInOverride>();
   for (const name of BUILT_IN_AGENT_NAMES) {
@@ -121,15 +119,6 @@ function resolveBuiltInOverrides(
         name,
         modelSelection,
         hash: createHash("sha256").update(stableStringify(modelSelection)).digest("hex"),
-      });
-    } else if (inheritParent.includes(name)) {
-      resolved.set(key, {
-        key,
-        name,
-        inheritParentModel: true,
-        hash: createHash("sha256")
-          .update(stableStringify({ inheritParentModel: true }))
-          .digest("hex"),
       });
     }
   }
@@ -205,7 +194,6 @@ async function readSubagentState(): Promise<{
       ),
       builtInOverrides: resolveBuiltInOverrides(
         normalizeBuiltInSelectionOverrides(parsed.builtInModelSelectionOverrides),
-        parseBuiltInModelInheritParent(parsed.builtInModelInheritParent),
       ),
     };
   } catch {
@@ -428,12 +416,10 @@ function planBuiltInOverrideImport(
 ): { results: DataSyncImportResultItem[]; next: Record<string, unknown>; changed: boolean } {
   const current = resolveBuiltInOverrides(
     normalizeBuiltInSelectionOverrides(state.builtInModelSelectionOverrides),
-    parseBuiltInModelInheritParent(state.builtInModelInheritParent),
   );
   const raw = state.builtInModelSelectionOverrides;
   const overrides: Record<string, unknown> =
     raw && typeof raw === "object" && !Array.isArray(raw) ? { ...raw } : {};
-  const inherit = new Set(parseBuiltInModelInheritParent(state.builtInModelInheritParent));
   const results = candidates.map(({ item, name, selection }): DataSyncImportResultItem => {
     const existing = current.get(item.key);
     const conflict =
@@ -444,10 +430,8 @@ function planBuiltInOverrideImport(
     // 覆盖与「跟随主模型」互斥：写入一种状态时同步清掉另一种。
     if (selection) {
       overrides[name] = selection;
-      inherit.delete(name);
     } else {
       delete overrides[name];
-      inherit.add(name);
     }
     return { key: item.key, status: item.mode === "createOnly" ? "created" : "updated" };
   });
@@ -458,7 +442,6 @@ function planBuiltInOverrideImport(
       // 目标端文件可能是刚新建的；带上修订标记，避免下次迁移把刚推送的选择当旧覆盖清掉。
       builtInModelDefaultsRevision: BUILT_IN_MODEL_DEFAULTS_REVISION,
       builtInModelSelectionOverrides: overrides,
-      builtInModelInheritParent: parseBuiltInModelInheritParent([...inherit]),
     },
     changed: results.some((result) => result.status !== "conflict"),
   };

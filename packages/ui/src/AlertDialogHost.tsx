@@ -8,7 +8,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog.js";
-import { cn } from "@/components/lib/utils.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { useAlertDialogStore } from "@/store/alertDialogStore.js";
 
@@ -39,12 +38,9 @@ export function AlertDialogHost() {
           <AlertDialogAction
             onClick={() => settleAlert(true)}
             size="lg"
-            className={cn("h-9 justify-between gap-3 sm:min-w-32")}
+            className="h-9 px-4"
           >
-            <span>
-              {pendingRequest?.actionLabel ?? intl.formatMessage({ id: "common.confirm" })}
-            </span>
-            <span className="text-ui-base text-primary-foreground/60">⏎</span>
+            {pendingRequest?.actionLabel ?? intl.formatMessage({ id: "common.confirm" })}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

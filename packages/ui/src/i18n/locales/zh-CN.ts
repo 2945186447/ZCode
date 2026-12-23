@@ -4620,6 +4620,8 @@ const zhCN: Record<string, string> = {
     "当前 YZCode Agent 不支持 OAuth 状态刷新。请升级或重启 YZCode，然后重新打开 MCP 设置进行完整刷新。",
   "settings.mcp.refreshFailed": "刷新 MCP 状态失败：{error}",
   "settings.mcp.status.toolCount": "{count} 个工具",
+  "settings.mcp.imageService.title": "生图服务",
+  "settings.mcp.imageService.connected": "内置生图 MCP 已连接。",
   "settings.mcp.status.connectedReason": "已连接并可用。",
   "settings.mcp.status.connectingReason": "正在连接 MCP runtime。",
   "settings.mcp.status.errorReason": "MCP 服务器连接失败。",

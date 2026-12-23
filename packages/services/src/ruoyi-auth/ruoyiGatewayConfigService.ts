@@ -1,6 +1,11 @@
 import { z } from "zod";
 import type { ICredentialService } from "#src/credential/credential.js";
 import { createServiceLogger } from "#src/logger/serviceLogger.js";
+import {
+  executeRuoyiGatewayImage,
+  RuoyiGatewayImageError,
+  type RuoyiGatewayImageInput,
+} from "./ruoyiGatewayImages.js";
 
 const log = createServiceLogger("ruoyi-gateway-config");
 const gatewayCredentialKey = "ruoyi:gateway:api_key";
@@ -42,26 +47,56 @@ export interface RuoyiGatewayConfigSnapshot {
   readonly models: readonly RuoyiGatewayModel[];
 }
 
-export type RuoyiGatewayConfigSync = (snapshot: RuoyiGatewayConfigSnapshot) => Promise<void>;
+export type RuoyiGatewayConfigSync = (
+  snapshot: RuoyiGatewayConfigSnapshot,
+  apiKey?: string,
+) => Promise<void>;
+
+export class RuoyiGatewaySessionExpiredError extends Error {}
+
+interface GatewayMaterial {
+  readonly token: string;
+  readonly snapshot: RuoyiGatewayConfigSnapshot;
+  readonly apiKey: string;
+  readonly controller: AbortController;
+}
 
 export interface RuoyiGatewayConfigService {
-  refresh(): Promise<RuoyiGatewayConfigSnapshot>;
+  refresh(token: string): Promise<RuoyiGatewayConfigSnapshot>;
+  revoke(): void;
   clear(): Promise<void>;
+  keyForSnapshot(snapshot: RuoyiGatewayConfigSnapshot): string | undefined;
+  acquireImageLease(token: string):
+    | {
+        assertCurrent(): void;
+        execute(input: RuoyiGatewayImageInput): Promise<{ modelId: string; outputPath: string }>;
+      }
+    | undefined;
 }
 
 export function createRuoyiGatewayConfigService(options: {
   fetchImpl: (input: string | URL, init?: RequestInit) => Promise<Response>;
   baseUrl: string;
-  credentialService: Pick<ICredentialService, "load" | "save" | "delete">;
+  credentialService: Pick<ICredentialService, "save" | "delete">;
 }): RuoyiGatewayConfigService {
   const baseUrl = options.baseUrl.trim().replace(/\/+$/u, "");
+  let material: GatewayMaterial | undefined;
+
+  function revoke(): void {
+    const previous = material;
+    material = undefined;
+    previous?.controller.abort();
+  }
+
+  async function clear(): Promise<void> {
+    revoke();
+    await options.credentialService.delete(gatewayCredentialKey);
+  }
 
   return {
-    async refresh() {
-      const token = await options.credentialService.load("ruoyi:access_token");
-      if (!token) return { available: false, reason: "KEY_UNAVAILABLE", models: [] };
+    async refresh(token) {
+      if (material && material.token !== token) revoke();
       if (!baseUrl) throw new Error("RuoYi gateway base URL is not configured");
-
       let response: Response;
       try {
         response = await options.fetchImpl(`${baseUrl}/relay/key/my-gateway-config`, {
@@ -70,21 +105,25 @@ export function createRuoyiGatewayConfigService(options: {
           credentials: "omit",
           signal: AbortSignal.timeout(30_000),
         });
-      } catch (error) {
-        log.warn(undefined, "RuoYi gateway config request failed", {
-          error: error instanceof Error ? error.message : "unknown",
-        });
-        throw new Error("Unable to reach the RuoYi gateway configuration service", {
-          cause: error,
-        });
+      } catch {
+        log.warn(undefined, "RuoYi gateway config request failed");
+        throw new Error("Unable to reach the RuoYi gateway configuration service");
       }
 
-      const payload = gatewayResponseSchema.safeParse(await response.json());
-      if (!payload.success || !response.ok)
+      const payload: unknown = response.status === 401 ? null : await response.json();
+      if (
+        response.status === 401 ||
+        z.object({ code: z.literal(401) }).safeParse(payload).success
+      ) {
+        revoke();
+        throw new RuoyiGatewaySessionExpiredError("RuoYi session expired");
+      }
+      const parsed = gatewayResponseSchema.safeParse(payload);
+      if (!parsed.success || !response.ok || parsed.data.code !== 200)
         throw new Error("Invalid RuoYi gateway configuration response");
-      const data = payload.data.data;
+      const data = parsed.data.data;
       if (data?.available !== true) {
-        await options.credentialService.delete(gatewayCredentialKey);
+        await clear();
         return {
           available: false,
           reason: data?.reason ?? "KEY_UNAVAILABLE",
@@ -92,11 +131,10 @@ export function createRuoyiGatewayConfigService(options: {
         };
       }
 
-      if (!data.gatewayBaseUrl || !data.apiKey || !data.apiType) {
+      if (!data.gatewayBaseUrl || !data.apiKey) {
         throw new Error("RuoYi gateway configuration is incomplete");
       }
-      await options.credentialService.save(gatewayCredentialKey, data.apiKey);
-      return {
+      const snapshot: RuoyiGatewayConfigSnapshot = {
         available: true,
         gatewayBaseUrl: data.gatewayBaseUrl.replace(/\/+$/u, ""),
         providerCode: data.providerCode,
@@ -104,12 +142,48 @@ export function createRuoyiGatewayConfigService(options: {
         apiType: data.apiType,
         models: data.models ?? [],
       };
+      const previous = material;
+      if (
+        previous?.token === token &&
+        previous.apiKey === data.apiKey &&
+        JSON.stringify(previous.snapshot) === JSON.stringify(snapshot)
+      ) {
+        return previous.snapshot;
+      }
+      revoke();
+      await options.credentialService.save(gatewayCredentialKey, data.apiKey);
+      material = { token, snapshot, apiKey: data.apiKey, controller: new AbortController() };
+      return snapshot;
     },
-
-    async clear() {
-      await options.credentialService.delete(gatewayCredentialKey);
+    revoke,
+    clear,
+    keyForSnapshot(snapshot) {
+      return material?.snapshot === snapshot ? material.apiKey : undefined;
+    },
+    acquireImageLease(token) {
+      if (material && material.token !== token) revoke();
+      const leased = material;
+      const baseUrl = leased?.snapshot.gatewayBaseUrl;
+      if (!leased || !baseUrl) return undefined;
+      const assertCurrent = () => {
+        if (material !== leased)
+          throw new RuoyiGatewayImageError("RuoYi image gateway session changed");
+      };
+      return {
+        assertCurrent,
+        execute: (input) => {
+          assertCurrent();
+          return executeRuoyiGatewayImage({
+            input,
+            apiKey: leased.apiKey,
+            baseUrl,
+            modelIds: leased.snapshot.models.map(({ modelId }) => modelId),
+            signal: leased.controller.signal,
+            assertCurrent,
+            fetchImpl: options.fetchImpl,
+          });
+        },
+      };
     },
   };
 }
-
-export { gatewayCredentialKey };

@@ -381,6 +381,7 @@ function PluginList({
       plugins,
       setEnabled,
       storeItemById,
+      usePluginManagementStore,
     ],
   );
   const handleTrustWorkspacePlugin = useCallback(
@@ -433,7 +434,15 @@ function PluginList({
       }
       toast(intl.formatMessage({ id: "settings.plugins.scope.restored" }, { plugin: pluginLabel }));
     },
-    [intl, locale, pluginManagementService, plugins, resetPluginConfig, storeItemById],
+    [
+      intl,
+      locale,
+      pluginManagementService,
+      plugins,
+      resetPluginConfig,
+      storeItemById,
+      usePluginManagementStore,
+    ],
   );
   const uninstall = usePluginUninstall({
     store: usePluginManagementStore,
@@ -449,7 +458,7 @@ function PluginList({
       if (usePluginManagementStore.getState().error) return;
       await refreshAfterPluginChange();
     },
-    [pluginManagementService, refreshAfterPluginChange, updatePlugin],
+    [pluginManagementService, refreshAfterPluginChange, updatePlugin, usePluginManagementStore],
   );
   const [updatingAll, setUpdatingAll] = useState(false);
   const updateAllAbortRef = useRef<AbortController | null>(null);
@@ -1364,6 +1373,7 @@ export function PluginsSection({
               {blockedNotice ??
                 (mcpTarget ? (
                   <McpSettingsSection
+                    isDesktop={isDesktop}
                     workspacePath={mcpTarget.workspacePath}
                     workspaceIdentity={mcpTarget.workspaceIdentity}
                     remoteSessionId={mcpTarget.remoteSessionId}

@@ -37,9 +37,10 @@ export const FeatureRequestDialog = memo(function FeatureRequestDialogComponent(
   const close = useFeedbackStore((state) => state.close);
   const openTickets = useFeedbackStore((state) => state.openTickets);
   const { intl, locale } = useZCodeIntl();
+  const formatMessageImpl = intl.formatMessage;
   const formatMessage = useCallback(
-    (id: string, values?: Record<string, string>) => intl.formatMessage({ id }, values),
-    [intl],
+    (id: string, values?: Record<string, string>) => formatMessageImpl({ id }, values),
+    [formatMessageImpl],
   );
   const [description, setDescription] = useState("");
   const [solution, setSolution] = useState("");
@@ -136,7 +137,7 @@ export const FeatureRequestDialog = memo(function FeatureRequestDialogComponent(
         ticketModule: "其它",
         locale,
         copy,
-        formatMessage: intl.formatMessage,
+        formatMessage: formatMessageImpl,
         onCompleted: (ticketId) => {
           toast(formatMessage("feedback.featureRequest.submittedToast"), { durationMs: 3000 });
           if (!mountedRef.current) return;
@@ -164,7 +165,7 @@ export const FeatureRequestDialog = memo(function FeatureRequestDialogComponent(
       setError(getErrorMessage(submitError));
       setSubmitting(false);
     }
-  }, [contact, copy, description, feedbackService, formatMessage, locale, openTickets, solution]);
+  }, [contact, copy, description, feedbackService, formatMessage, locale, openTickets, solution, formatMessageImpl]);
 
   return (
     <Dialog

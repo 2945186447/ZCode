@@ -2,6 +2,7 @@ import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import type { CustomCommandRoot, CustomCommandSource } from "@zcode/contracts";
+import { resolveSkillCommandProductDirs } from "@zcode/shared";
 
 const COMMANDS_DIR = "commands";
 const GIT_MARKER = ".git";

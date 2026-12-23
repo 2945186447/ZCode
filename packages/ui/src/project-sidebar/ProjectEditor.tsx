@@ -1,6 +1,6 @@
 import { formatProjectError } from "@/project-sidebar/view.js";
 import { useOptionalProjectDirectory } from "@/project-sidebar/ProjectDirectoryProvider.js";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ChevronRight,
   Folder,
@@ -172,21 +172,21 @@ export function ProjectEditor({
   const acknowledgeBoundary = useRemoteBoundaryAcknowledgement();
   const epoch = useRef(0);
   const alive = useRef(true);
+  const invalidateSave = useCallback(() => {
+    epoch.current++;
+    saveFlight.current?.cancelTrust?.();
+  }, []);
   useEffect(() => {
     alive.current = true;
     return () => {
       alive.current = false;
-      epoch.current++;
-      saveFlight.current?.cancelTrust?.();
+      invalidateSave();
     };
-  }, []);
+  }, [invalidateSave]);
   useEffect(() => {
     // 父表单切到后台后，连同尚未完成的恢复查询一起失效，避免返回前台后旧查询重新弹出确认。
-    if (suspended && saveFlight.current) {
-      epoch.current++;
-      saveFlight.current.cancelTrust?.();
-    }
-  }, [suspended]);
+    if (suspended && saveFlight.current) invalidateSave();
+  }, [suspended, invalidateSave]);
   const current = (request: number) => alive.current && epoch.current === request;
   const selectedDevice = devices?.find((device) => device.id === selectedDeviceId);
   const changeDevice = async (next: string) => {

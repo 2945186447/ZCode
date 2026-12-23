@@ -174,9 +174,6 @@ function readCommandLineSwitchValue(name: string): string | null {
   return null;
 }
 
-declare const __YZ_BRAND_BUILD__: boolean | undefined;
-const yzProductBuild = typeof __YZ_BRAND_BUILD__ !== "undefined" && __YZ_BRAND_BUILD__;
-
 function isDevAutoUpdateEnabled(): boolean {
   return (
     isTruthyRuntimeFlag(process.env[DEV_AUTO_UPDATE_ENV]) ||
@@ -185,7 +182,7 @@ function isDevAutoUpdateEnabled(): boolean {
 }
 
 function canUseAutoUpdaterInCurrentRuntime(): boolean {
-  return !yzProductBuild && (app.isPackaged || isDevAutoUpdateEnabled());
+  return !autoUpdaterDisabledForProductFlavor && (app.isPackaged || isDevAutoUpdateEnabled());
 }
 
 function shouldRelaunchForDevAutoUpdateInstall(): boolean {
@@ -1876,7 +1873,7 @@ export async function acknowledgePostUpdateReleaseNotes(
 }
 
 export async function initAutoUpdater(options: InitAutoUpdaterOptions = {}): Promise<void> {
-  if (yzProductBuild || options.enabled === false) {
+  if (options.enabled === false) {
     autoUpdaterDisabledForProductFlavor = true;
     if (autoUpdatePollTimer) {
       clearInterval(autoUpdatePollTimer);

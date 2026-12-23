@@ -377,6 +377,22 @@ interface RemoteWorkspaceReconnectRendererState {
   observedOnlineSourceServerIds: Set<string>;
 }
 
+function getRendererReconnectState(ref: {
+  current: Set<string> | RemoteWorkspaceReconnectRendererState;
+}): RemoteWorkspaceReconnectRendererState {
+  const state = ref.current;
+  if (!(state instanceof Set)) return state;
+  // 扩展出的状态只属于当前 Renderer，不把 failed history 持久化成自动恢复资格。
+  const migratedState = {
+    attemptedWorkspaceKeys: state,
+    currentRendererDisconnectedSourceServerIds: new Set<string>(),
+    pendingTerminallyDisconnectedSourceServerIds: new Set<string>(),
+    observedOnlineSourceServerIds: new Set<string>(),
+  };
+  ref.current = migratedState;
+  return migratedState;
+}
+
 export function collectStartupRemoteWorkspaceReconnectGroups(params: {
   sessions: RemoteWorkspaceSessionEntry[];
   manuallyOpeningWorkspaceTabId?: string;
@@ -1185,18 +1201,6 @@ export function useRemoteWorkspaceHistory({
   const remoteStartupReconnectRefreshCompatibilityRef = useRef<
     Set<string> | RemoteWorkspaceReconnectRendererState
   >(new Set());
-  const remoteWorkspaceReconnectRendererState =
-    remoteStartupReconnectRefreshCompatibilityRef.current instanceof Set
-      ? {
-          attemptedWorkspaceKeys: remoteStartupReconnectRefreshCompatibilityRef.current,
-          currentRendererDisconnectedSourceServerIds: new Set<string>(),
-          pendingTerminallyDisconnectedSourceServerIds: new Set<string>(),
-          observedOnlineSourceServerIds: new Set<string>(),
-        }
-      : remoteStartupReconnectRefreshCompatibilityRef.current;
-  // 复用历史 ref hook slot，避免新增 useRef 破坏 Fast Refresh 的 Hook 顺序；扩展出的状态
-  // 只属于当前 Renderer 生命周期，不会把 failed history 持久化成自动恢复资格。
-  remoteStartupReconnectRefreshCompatibilityRef.current = remoteWorkspaceReconnectRendererState;
   const {
     logsByWorkspaceKey: reconnectingRemoteWorkspaceLogsByWorkspaceKey,
     resetLogsForWorkspaceKey,
@@ -1572,6 +1576,7 @@ export function useRemoteWorkspaceHistory({
     if (!canUseRemoteWorkspace || remoteWorkspaceSessions.length === 0 || !sourceManagement) {
       return;
     }
+    const reconnectState = getRendererReconnectState(remoteStartupReconnectRefreshCompatibilityRef);
     let disposed = false;
     let observedManagementGeneration = 0;
     const sourceStateByProfileId = new Map<
@@ -1586,7 +1591,6 @@ export function useRemoteWorkspaceHistory({
       );
     const updateObservedSourceAvailability = () => {
       const onlineSourceServerIds = collectOnlineSourceServerIds();
-      const reconnectState = remoteWorkspaceReconnectRendererState;
       reconnectState.observedOnlineSourceServerIds = onlineSourceServerIds;
       for (const sourceServerId of reconnectState.pendingTerminallyDisconnectedSourceServerIds) {
         if (onlineSourceServerIds.has(sourceServerId)) continue;
@@ -1631,7 +1635,7 @@ export function useRemoteWorkspaceHistory({
       }
     };
     const attemptReconnect = () => {
-      const attemptedWorkspaceKeys = remoteWorkspaceReconnectRendererState.attemptedWorkspaceKeys;
+      const attemptedWorkspaceKeys = reconnectState.attemptedWorkspaceKeys;
       const groups = collectStartupRemoteWorkspaceReconnectGroups({
         manuallyOpeningWorkspaceTabId: manuallyOpeningWorkspaceTabIdRef.current,
         sessions: remoteWorkspaceSessionsRef.current,
@@ -1639,15 +1643,13 @@ export function useRemoteWorkspaceHistory({
         attemptedWorkspaceKeys,
         onlineSourceServerIds: collectOnlineSourceServerIds(),
         currentRendererDisconnectedSourceServerIds:
-          remoteWorkspaceReconnectRendererState.currentRendererDisconnectedSourceServerIds,
+          reconnectState.currentRendererDisconnectedSourceServerIds,
         pendingTerminallyDisconnectedSourceServerIds:
-          remoteWorkspaceReconnectRendererState.pendingTerminallyDisconnectedSourceServerIds,
+          reconnectState.pendingTerminallyDisconnectedSourceServerIds,
       });
       if (groups.length === 0) return;
       for (const group of groups) {
-        remoteWorkspaceReconnectRendererState.currentRendererDisconnectedSourceServerIds.delete(
-          group.sourceServerId,
-        );
+        reconnectState.currentRendererDisconnectedSourceServerIds.delete(group.sourceServerId);
         for (const entry of group.entries) {
           attemptedWorkspaceKeys.add(buildWorkspaceSessionKey(entry));
         }
@@ -1747,7 +1749,7 @@ export function useRemoteWorkspaceHistory({
         state: delta.state,
         onlineSourceServerIds: collectOnlineSourceServerIds(),
         sessions: remoteWorkspaceSessionsRef.current,
-        attemptedWorkspaceKeys: remoteWorkspaceReconnectRendererState.attemptedWorkspaceKeys,
+        attemptedWorkspaceKeys: reconnectState.attemptedWorkspaceKeys,
       });
     });
     const directorySubscription = sourceManagement.onDidChangeDirectory?.(() => {
@@ -2154,23 +2156,16 @@ export function useRemoteWorkspaceHistory({
 
       // Bug 根因：terminal close 可能先于 Source offline 到达；旧 online 快照不能立即撤销断开。
       // 先等待权威 Source 离开 online，下一次 online 才允许重置该 Source 的尝试记录并恢复。
+      const reconnectState = getRendererReconnectState(remoteStartupReconnectRefreshCompatibilityRef);
       for (const tab of matchedTabs) {
         const identity = tab.workspaceIdentity
           ? parseRemoteWorkspaceIdentity(tab.workspaceIdentity)
           : null;
         if (identity?.kind === "server" && identity.sourceServerId) {
-          if (
-            remoteWorkspaceReconnectRendererState.observedOnlineSourceServerIds.has(
-              identity.sourceServerId,
-            )
-          ) {
-            remoteWorkspaceReconnectRendererState.pendingTerminallyDisconnectedSourceServerIds.add(
-              identity.sourceServerId,
-            );
+          if (reconnectState.observedOnlineSourceServerIds.has(identity.sourceServerId)) {
+            reconnectState.pendingTerminallyDisconnectedSourceServerIds.add(identity.sourceServerId);
           } else {
-            remoteWorkspaceReconnectRendererState.currentRendererDisconnectedSourceServerIds.add(
-              identity.sourceServerId,
-            );
+            reconnectState.currentRendererDisconnectedSourceServerIds.add(identity.sourceServerId);
           }
         }
       }

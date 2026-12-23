@@ -6,7 +6,14 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { gunzipSync } from "node:zlib";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createDaemonServiceDescriptor } from "../src/platform/serviceManager.js";
+import {
+  createServerRuntimeEnv,
+  getDefaultServerDataRoot,
+  resolveServerLayout,
+} from "../src/runtime/paths.js";
+import { writeStableLauncher } from "../src/runtime/stableLauncher.js";
 import { list as listTar } from "tar";
 import {
   collectBareModuleSpecifiers,
@@ -72,9 +79,49 @@ async function makeTempDir(): Promise<string> {
 }
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   await Promise.all(
     temporaryDirs.splice(0).map((dir) => rm(dir, { force: true, recursive: true })),
   );
+});
+
+describe("same-account Source Server runtime layout", () => {
+  it("keeps upstream defaults and restores YZ runtime paths without service environment", async () => {
+    const base = await makeTempDir();
+    const upstreamRoot = join(base, ".zcode", "server");
+    const yzRoot = join(base, ".yzcode", "server");
+    vi.stubEnv("ZCODE_DATA_BASE_DIR", base);
+    vi.stubEnv("ZCODE_SERVER_ROOT", undefined);
+    vi.stubEnv("ZCODE_PRODUCT_DATA_DIR", undefined);
+    expect(getDefaultServerDataRoot()).toBe(upstreamRoot);
+    vi.stubEnv("ZCODE_PRODUCT_DATA_DIR", ".yzcode");
+    expect(getDefaultServerDataRoot()).toBe(yzRoot);
+    vi.stubEnv("ZCODE_PRODUCT_DATA_DIR", undefined);
+
+    const upstream = resolveServerLayout(upstreamRoot);
+    const yz = resolveServerLayout(yzRoot);
+    expect(upstream.sharedCredentialsFile).toBe(join(base, ".zcode", "v2", "credentials.json"));
+    expect(yz.sharedCredentialsFile).toBe(join(base, ".yzcode", "v2", "credentials.json"));
+    expect(
+      createServerRuntimeEnv(yz, {
+        ZCODE_STORAGE_DIR: join(base, ".zcode"),
+        ZCODE_SESSION_DB: "legacy.sqlite",
+      }),
+    ).toEqual({
+      ZCODE_PRODUCT_DATA_DIR: ".yzcode",
+      ZCODE_DATA_BASE_DIR: base,
+      ZCODE_SERVER_ROOT: yzRoot,
+      ZCODE_STORAGE_DIR: join(base, ".yzcode"),
+      ZCODE_SESSION_DB_PATH: join(base, ".yzcode", "cli", "db", "db.sqlite"),
+    });
+    const service = createDaemonServiceDescriptor({ platform: "linux", layout: yz });
+    expect(service.name).not.toBe(
+      createDaemonServiceDescriptor({ platform: "linux", layout: upstream }).name,
+    );
+    expect(service.content).toContain(yzRoot);
+    const launcher = await writeStableLauncher(yz, "linux");
+    expect(await readFile(launcher, "utf8")).toContain('export ZCODE_SERVER_ROOT="$ROOT"');
+  });
 });
 
 interface FakePackageSpec {

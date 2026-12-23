@@ -12,6 +12,22 @@ MR 凭据修复回归：`auth-config/credentials/manual-review/pending/system-cr
 - 候选入口：`packages/desktop/test/e2e/auth-config/login/manual-review/pending/ruoyi-desktop-identity.test.ts`。
 - 接受语义：桌面 RuoYi 表单不挂载官方 OAuth hook；旧 OAuth error/success 不关闭或污染表单；真实登录失败留在表单，成功后通过 Root 的现有工作区入口返回本地工作区；窗口内独立成功标记不改 OAuth user；退出只调用 RuoYi。Web 与独立第三方/MCP 授权不属于本候选变更范围。
 - 证据边界：候选用例在 renderer 的既有 service context 注入合成 login/logout 返回，只验证真实 UI/Root/store 编排，不验证 Host HTTP、token 保存、真实账号、模型调用、重启恢复或后端 Key 接口。
+- 默认工作区竞态：没有历史工作区时，首次登录后暂停默认工作区请求，等本机 Host 通知会话失效并回到登录页；保持旧请求未完成，再次登录应能独立发起初始化。先释放旧请求，启动等待不能消失；再释放新请求，才能打开工作区。Host 是认证状态的所有者，Root 只管理本窗口的初始化投影。
+
+```mermaid
+sequenceDiagram
+    participant H as 本机 Host
+    participant R as Root
+    participant W as 默认工作区服务
+    R->>W: 登录后发起第一次初始化
+    H->>R: 会话失效
+    Note over R: 撤销旧初始化并显示登录页
+    H->>R: 再次登录成功
+    R->>W: 发起新会话的初始化
+    W-->>R: 旧请求迟到，保持启动等待
+    W-->>R: 新请求完成，打开工作区
+```
+
 - 当前未运行，不能标为 covered；未启动应用，需用户后续授权隔离 Electron 验收。历史 OAuth E2E 是原产品行为证据，不能当作新桌面身份策略的通过结果。
 
 ## AUTH-RUOYI-ACCOUNT-SOURCE（pending）

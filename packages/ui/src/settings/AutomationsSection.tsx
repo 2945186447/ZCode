@@ -4,7 +4,6 @@ import {
   useCallback,
   useEffect,
   useMemo,
-  useRef,
   useState,
   type ComponentType,
   type SVGProps,
@@ -727,7 +726,7 @@ export function AutomationsSection({
     // 后台关闭闲时灰度后，Idle tab 会被隐藏；旧状态若继续停在 idle，
     // 定时任务列表也会被 tab === "idle" 一并隐藏。回到 Scheduled，确保定时任务始终可访问。
     setTab(nextTab);
-  }, [offPeakVisible, tab]);
+  }, [offPeakVisible, setTab, tab]);
 
   useEffect(() => {
     if (!openAutomationTab) return;
@@ -769,6 +768,7 @@ export function AutomationsSection({
     openAutomationId,
     openAutomationTab,
     setPageTab,
+    setTab,
     tab,
     visibleTabs,
     workspaceIdentity,
@@ -837,7 +837,7 @@ export function AutomationsSection({
     if (currentWorkspaceIsRemote) return;
     setTab("idle");
     setView({ mode: "offpeak-create", draft });
-  }, [consumePendingCreateDraft, currentWorkspaceIsRemote]);
+  }, [consumePendingCreateDraft, currentWorkspaceIsRemote, setTab]);
 
   useEffect(() => {
     if (!currentWorkspaceIsRemote) return;
@@ -847,9 +847,10 @@ export function AutomationsSection({
         ? { mode: "list" }
         : current,
     );
-  }, [currentWorkspaceIsRemote]);
+  }, [currentWorkspaceIsRemote, setTab]);
 
   const handleOpenCodingPlanUpgrade = useCallback(() => {
+    if (!openCodingPlanUpgrade) return;
     const providerId =
       sharedSettings?.providerFamilyDomain === "bigmodel"
         ? BUILTIN_MODEL_PROVIDER_IDS.bigmodelIndividualCodingPlan
@@ -871,22 +872,24 @@ export function AutomationsSection({
   }, [intl, openCodingPlanUpgrade, providerSettingsView, sharedSettings?.providerFamilyDomain]);
 
   const showCodingPlanRequiredToast = useCallback(() => {
+    const action =
+      entryStatus === "error"
+        ? retryEntry
+        : entryStatus !== "loading" && openCodingPlanUpgrade
+          ? handleOpenCodingPlanUpgrade
+          : undefined;
     toast(entryLabel ?? intl.formatMessage({ id: "offPeak.create.codingPlanToast" }), {
       durationMs: 8000,
       position: "top-center",
       variant: "info",
-      actionLabel:
-        entryStatus === "loading"
-          ? undefined
-          : (entryLabel ??
-            intl.formatMessage({
-              id: "settings.modelProvider.codingPlan.upgrade",
-            })),
-      onAction: entryStatus === "error" ? retryEntry : handleOpenCodingPlanUpgrade,
+      actionLabel: action
+        ? (entryLabel ?? intl.formatMessage({ id: "settings.modelProvider.codingPlan.upgrade" }))
+        : undefined,
+      onAction: action,
       dismissible: true,
       dismissLabel: intl.formatMessage({ id: "common.close" }),
     });
-  }, [handleOpenCodingPlanUpgrade, intl, entryStatus, entryLabel, retryEntry]);
+  }, [handleOpenCodingPlanUpgrade, intl, entryStatus, entryLabel, openCodingPlanUpgrade, retryEntry]);
 
   const showAutomationCreateLimitToast = useCallback(() => {
     toast(
@@ -968,6 +971,7 @@ export function AutomationsSection({
     offPeakTasks,
     onOpenAutomationConsumed,
     openAutomationId,
+    setTab,
     workspaceIdentity,
     workspacePath,
   ]);

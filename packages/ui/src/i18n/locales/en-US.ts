@@ -4955,6 +4955,8 @@ const enUS: Record<string, string> = {
     "This YZCode Agent cannot refresh OAuth status. Upgrade or restart YZCode, then reopen MCP settings to run a full refresh.",
   "settings.mcp.refreshFailed": "Failed to refresh MCP status: {error}",
   "settings.mcp.status.toolCount": "{count} tools",
+  "settings.mcp.imageService.title": "Image Generation Service",
+  "settings.mcp.imageService.connected": "The built-in image generation MCP is connected.",
   "settings.mcp.status.connectedReason": "Connected and available.",
   "settings.mcp.status.connectingReason": "Connecting to the MCP runtime.",
   "settings.mcp.status.errorReason": "The MCP server failed to connect.",

@@ -240,8 +240,10 @@ async function exportLogsFromHelpMenu(): Promise<string> {
 
 describe("导出日志 JSONL 脱敏", () => {
   const homeDir = process.env.ZCODE_E2E_HOME_DIR;
-  const rolloutDir = homeDir ? join(homeDir, ".zcode", "cli", "rollout") : "";
-  const cliLogDir = homeDir ? join(homeDir, ".zcode", "cli", "log") : "";
+  const rolloutDir = homeDir ? join(homeDir, ".yzcode", "cli", "rollout") : "";
+  const cliLogDir = homeDir ? join(homeDir, ".yzcode", "cli", "log") : "";
+  const legacyCliLogDir = homeDir ? join(homeDir, ".zcode", "cli", "log") : "";
+  const legacyFile = "zcode-only-e2e.log";
 
   before(async () => {
     if (!homeDir) throw new Error("缺少 ZCODE_E2E_HOME_DIR，无法在隔离 HOME 中放置样本");
@@ -258,12 +260,15 @@ describe("导出日志 JSONL 脱敏", () => {
     );
     await mkdir(cliLogDir, { recursive: true });
     await writeFile(join(cliLogDir, RAW_LOG_FILE), `${RAW_LOG_LINES.join("\n")}\n`, "utf8");
+    await mkdir(legacyCliLogDir, { recursive: true });
+    await writeFile(join(legacyCliLogDir, legacyFile), "legacy-only\n", "utf8");
     await enterWorkspace();
   });
 
   after(async () => {
     if (rolloutDir) await rm(join(rolloutDir, ROLLOUT_FILE), { force: true });
     if (cliLogDir) await rm(join(cliLogDir, RAW_LOG_FILE), { force: true });
+    if (legacyCliLogDir) await rm(join(legacyCliLogDir, legacyFile), { force: true });
   });
 
   it("ELR-01 每行 JSON.parse 通过，密钥被替换，非敏感上下文保留", async function () {
@@ -271,6 +276,7 @@ describe("导出日志 JSONL 脱敏", () => {
     const archivePath = await exportLogsFromHelpMenu();
     expect(archivePath).toMatch(/zcode-logs-[^/\\]+\.zip$/);
     const entries = await readZipEntries(archivePath);
+    expect([...entries.keys()].some((name) => name.endsWith(`/${legacyFile}`))).toBe(false);
     const exported = findEntry(entries, `rollout/${ROLLOUT_FILE}`);
 
     const lines = exported.split("\n").filter((line) => line.length > 0);

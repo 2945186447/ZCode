@@ -22,8 +22,7 @@ export const ZCODE_ENV = normalizeZCodeEnv(
 
 /**
  * 身份缺省跟随后端环境（test → preview，production → production）。
- * 桌面构建通过 `ZCODE_PREVIEW_IDENTITY=1` 显式注入 preview，得到连接生产后端的 Preview 包；
- * 未注入 define 的 bundle（web、CLI、测试）沿用旧的单轴语义。
+ * 桌面构建通过 `__ZCODE_PRODUCT_FLAVOR__` 显式注入；未注入 define 的 bundle 沿用旧的单轴语义。
  */
 export function normalizeZCodeProductFlavor(
   value: string | undefined,
@@ -40,6 +39,7 @@ export const ZCODE_PRODUCT_FLAVOR = normalizeZCodeProductFlavor(
   typeof __ZCODE_PRODUCT_FLAVOR__ !== "undefined" ? __ZCODE_PRODUCT_FLAVOR__ : undefined,
   ZCODE_ENV,
 );
+
 export const ZCODE_APP_VERSION_ENV = "ZCODE_APP_VERSION" as const;
 export const ZCODE_BUILD_COMMIT_ID_ENV = "ZCODE_BUILD_COMMIT_ID" as const;
 /**

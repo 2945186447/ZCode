@@ -556,7 +556,7 @@ function V4ComposerModelControlsImpl({
 
   const handleOpenStartPlanUpgrade = useCallback(
     (providerId: string) => {
-      openCodingPlanUpgrade({
+      openCodingPlanUpgrade?.({
         providerId,
         funnelContext: createCodingPlanFunnelContext({
           providerId,
@@ -624,7 +624,9 @@ function V4ComposerModelControlsImpl({
             onAccess: () => refreshCodingPlanEntitlements({ silent: true, reason: "access" }),
           }
         : {}),
-      onUpgradeClick: () => handleOpenStartPlanUpgrade(contextPlanConnection.providerId),
+      onUpgradeClick: openCodingPlanUpgrade
+        ? () => handleOpenStartPlanUpgrade(contextPlanConnection.providerId)
+        : undefined,
       snapshot:
         entitlement?.snapshot?.provider?.id === contextPlanConnection.providerId
           ? entitlement.snapshot
@@ -635,6 +637,7 @@ function V4ComposerModelControlsImpl({
     enabledStartPlanProviderIds,
     entitlements,
     handleOpenStartPlanUpgrade,
+    openCodingPlanUpgrade,
     providerSourcesLoading,
     refreshCodingPlanEntitlements,
   ]);
@@ -677,9 +680,10 @@ function V4ComposerModelControlsImpl({
     [connectionAuthenticated, enterpriseProducts.snapshot?.productList],
   );
   const authSessionSeq = useZCodeStoreWithDefault((state) => state.authSessionSeq, 0);
+  const teamUsageUserId = user?.id;
   const teamUsageScope = useMemo(
-    () => ({}),
-    [baseServices, connectionFamily, user?.id, authSessionSeq],
+    () => ({ baseServices, connectionFamily, userId: teamUsageUserId, authSessionSeq }),
+    [baseServices, connectionFamily, teamUsageUserId, authSessionSeq],
   );
   const contextTeamUsageSourceCacheRef = useRef<{
     scope: object;
@@ -697,7 +701,10 @@ function V4ComposerModelControlsImpl({
       connectionAuthenticated && contextPlanConnection.kind === "teamCoding"
         ? resolveContextCodingPlanUsageSource({
             accountAccess: contextAccountProviderAccess?.access,
-            cachedTeamSources: contextTeamUsageSourceCacheRef.current.sources,
+            cachedTeamSources:
+              contextTeamUsageSourceCacheRef.current.scope === teamUsageScope
+                ? contextTeamUsageSourceCacheRef.current.sources
+                : [],
             // 原硬取 bigmodelCodingPlan 的 entitlement snapshot，
             // zai team plan 查不到额度。改为按 connection.providerId 取对应 snapshot。
             entitlementSnapshot: entitlements[contextPlanConnection.providerId]?.snapshot ?? null,
@@ -752,13 +759,14 @@ function V4ComposerModelControlsImpl({
     cacheKey: contextCodingPlanUsageTeamSource?.id,
     refreshOnMount: false,
   });
+  const { refresh: refreshTeamEntitlement } = teamEntitlement;
   const refreshTaskEntitlements = useCallback(
     async (options?: UsageEntitlementRefreshOptions) => {
       // Team Plan 的 context 面板使用 sourceId 隔离自己的 freshness key；任务边界刷新时
       // 与全局 entitlement 一起发布，底层 request key 会合并相同团队请求。
-      await Promise.all([refreshCodingPlanEntitlements(options), teamEntitlement.refresh(options)]);
+      await Promise.all([refreshCodingPlanEntitlements(options), refreshTeamEntitlement(options)]);
     },
-    [refreshCodingPlanEntitlements, teamEntitlement.refresh],
+    [refreshCodingPlanEntitlements, refreshTeamEntitlement],
   );
   const contextCodingPlanUsageProviders = useMemo(() => {
     if (contextPlanConnection.kind !== "personalCoding" || !contextCodingPlanUsageProviderId) {
@@ -778,6 +786,7 @@ function V4ComposerModelControlsImpl({
       },
     ];
   }, [contextAccountProviderAccess, contextCodingPlanUsageProviderId, contextPlanConnection.kind]);
+  const personalUsageProvider = contextCodingPlanUsageProviders[0];
   const codingPlanUsageEntitlements = useMemo<
     ChatCodingPlanUsageRemainingConfig["entitlements"]
   >(() => {
@@ -798,7 +807,7 @@ function V4ComposerModelControlsImpl({
     if (
       contextPlanConnection.kind !== "personalCoding" ||
       !contextCodingPlanUsageProviderId ||
-      contextCodingPlanUsageProviders.length === 0
+      !personalUsageProvider
     ) {
       return [];
     }
@@ -808,7 +817,7 @@ function V4ComposerModelControlsImpl({
       {
         sourceId: providerId,
         providerId,
-        accountAccess: contextCodingPlanUsageProviders[0]!.accountAccess,
+        accountAccess: personalUsageProvider.accountAccess,
         snapshot: entitlement?.snapshot ?? null,
         loading: entitlement?.loading ?? providerSourcesLoading,
         error: entitlement?.error ?? null,
@@ -816,7 +825,7 @@ function V4ComposerModelControlsImpl({
     ];
   }, [
     contextCodingPlanUsageProviderId,
-    contextCodingPlanUsageProviders.length,
+    personalUsageProvider,
     contextCodingPlanUsageTeamSource,
     contextPlanConnection.kind,
     entitlements,
@@ -1027,7 +1036,6 @@ function V4ComposerModelControlsImpl({
     },
     [
       configOptionsError,
-      displayProvider,
       draftMode,
       effectiveConfig?.model,
       effectiveConfig?.provider,
@@ -1035,8 +1043,6 @@ function V4ComposerModelControlsImpl({
       onSelectModel,
       modelLocked,
       modelSelectionView,
-      workspaceIdentity,
-      workspacePath,
     ],
   );
 

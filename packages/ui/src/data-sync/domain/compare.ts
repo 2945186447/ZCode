@@ -135,7 +135,7 @@ function compareRow(
       status: "push",
       note: { kind: "metadata" },
       selectable: true,
-      defaultSelected: true,
+      defaultSelected: source.builtInModelOverride?.inheritParentModel !== true,
       importMode: "createOnly",
     };
   }

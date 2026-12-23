@@ -5,6 +5,7 @@ import {
   memo,
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -552,7 +553,8 @@ function ConversationTimelineImpl({
   );
   const turnNavigatorQueryRowIdsRef = useRef(turnNavigatorQueryRowIds);
   turnNavigatorQueryRowIdsRef.current = turnNavigatorQueryRowIds;
-  const centeredEmptyLayout = centerEmptyStateWithDock && renderUnitCount === 0;
+  const hasNoRenderUnits = renderUnitCount === 0;
+  const centeredEmptyLayout = centerEmptyStateWithDock && hasNoRenderUnits;
   const responsiveCenteredEmptyLayout = centeredEmptyLayout && !compactEmptyStateWithDock;
   // 高频值经 ref 供稳定回调读取（不进依赖数组）。
   const rowsRef = useRef(rows);
@@ -1312,14 +1314,15 @@ function ConversationTimelineImpl({
     getActiveUserScrollIntent,
     markLayoutScrollGuard,
     measureElement,
-    renderUnitCount === 0,
+    hasNoRenderUnits,
     scrollToBottom,
     virtualizer,
   ]);
 
+  const liveUnitHeightCacheKey = getUnitHeightCacheKey(liveUnit ?? undefined);
   useLayoutEffect(() => {
     const element = liveTailRef.current;
-    const cacheKey = getUnitHeightCacheKey(liveUnit ?? undefined);
+    const cacheKey = liveUnitHeightCacheKey;
     if (!element || cacheKey === undefined) return;
 
     const cacheHeight = (entry?: ResizeObserverEntry) => {
@@ -1363,7 +1366,7 @@ function ConversationTimelineImpl({
     commitFollowing,
     getActiveUserScrollIntent,
     isContentWidthChanging,
-    liveUnit?.key,
+    liveUnitHeightCacheKey,
     markLayoutScrollGuard,
     scrollToBottom,
   ]);
@@ -1672,6 +1675,8 @@ function ConversationTimelineImpl({
   const rowCount = renderUnitCount;
   const rowWindowKey = `${rows.length}:${rows[0]?.rowId ?? "none"}:${rows[rows.length - 1]?.rowId ?? "none"}`;
   const pendingGuideKey = pendingGuides.map((item) => item.queueItemId).join(":");
+  // 只在会话恢复的起点记录窗口；后续窗口补齐不能重新初始化滚动锚点。
+  const readInitialRowWindowKey = useEffectEvent(() => rowWindowKey);
 
   // V4 迁移删除旧 ChatView 滚动 hook 后，sessionKey effect 仍固定滚到底部，
   // 导致残留的 renderer-local 记忆模块彻底断线。这里在清测高并重新 measure 后按 scope
@@ -1698,7 +1703,7 @@ function ConversationTimelineImpl({
       scrollMemoryKey && restoredState && pendingRestoreWait
         ? {
             key: scrollMemoryKey,
-            rowWindowKey,
+            rowWindowKey: readInitialRowWindowKey(),
             state: restoredState,
             waitFor: pendingRestoreWait,
           }
@@ -1806,6 +1811,7 @@ function ConversationTimelineImpl({
     canLoadOlder,
     restoreScrollMemory,
     rowCount,
+    rows.length,
     rowWindowKey,
     measuredLayoutRevision,
     scrollMemoryKey,

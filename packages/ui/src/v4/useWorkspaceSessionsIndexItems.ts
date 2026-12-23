@@ -210,7 +210,7 @@ export function useWorkspaceSessionsIndexItems(
       sourceRevisionByScopeKey,
       hydratingEndpointKeys: hydrating,
     };
-  }, [signature, subscriptionSet, tick]);
+  }, [baseAgentService, signature, subscriptionSet, tick]);
 }
 
 function buildSummaryIdentityKey(scope: WorkspaceSessionsIndexScope, sessionId: string): string {

@@ -27,6 +27,7 @@ import {
   type ModelProviderNavItem,
 } from "./constants.js";
 import { InlineEditableProviderCard } from "./InlineEditableProviderCard.js";
+import { ReadOnlyProviderCard } from "./ProviderCardSections.js";
 import {
   ModelProviderLoadingCard,
   PresetProviderPlaceholderCard,
@@ -229,6 +230,7 @@ export function resolvePlanSettingsProvider({
 
 export function ModelProviderSectionDetail({
   selectedNavItem,
+  readOnlyCustomProvider = false,
   navigationItems = selectedNavItem ? [selectedNavItem] : [],
   connectionSettingsFailed = false,
   connectionSelections,
@@ -258,6 +260,7 @@ export function ModelProviderSectionDetail({
   providerSettingsView: providerSettingsViewOverride,
 }: {
   selectedNavItem: ModelProviderNavItem | null;
+  readOnlyCustomProvider?: boolean;
   navigationItems?: ModelProviderNavItem[];
   connectionSettingsFailed?: boolean;
   connectionSelections?: ProviderFamilyConnectionSelectionSettings;
@@ -368,15 +371,16 @@ export function ModelProviderSectionDetail({
     cacheKey: selectedNavItem?.key ?? undefined,
     refreshOnMount: false,
   });
+  const { refresh: refreshSelectedTeamPlan } = selectedTeamPlanEntitlement;
   useEffect(() => {
     if (!selectedTeamPlanContext) {
       return;
     }
-    void selectedTeamPlanEntitlement.refresh({
+    void refreshSelectedTeamPlan({
       silent: true,
       reason: "access",
     });
-  }, [selectedTeamPlanContext, selectedTeamPlanEntitlement.refresh]);
+  }, [selectedTeamPlanContext, refreshSelectedTeamPlan]);
   const effectiveSelectedPlanNavItem = isPlanNavItem(selectedNavItem)
     ? resolveTeamScopedPlanNavItem(selectedNavItem, selectedTeamPlanEntitlement)
     : null;
@@ -566,7 +570,7 @@ export function ModelProviderSectionDetail({
         }),
         purchaseAudience: audience,
       });
-      openCodingPlanUpgrade({
+      openCodingPlanUpgrade?.({
         providerId: selectedNavItem.presetId,
         initialAudience: audience,
         initialTeamPlanKey: options.initialTeamPlanKey,
@@ -684,7 +688,7 @@ export function ModelProviderSectionDetail({
             );
           }}
           onOpenUpgradePlans={(options) => {
-            openCodingPlanUpgrade({
+            openCodingPlanUpgrade?.({
               providerId: selectedNavItem.presetId,
               initialAudience: options.initialAudience,
               funnelContext: options.funnelContext ?? undefined,
@@ -804,7 +808,7 @@ export function ModelProviderSectionDetail({
             }
             disconnectLoading={codingPlanDisconnectProviderId === selectedNavItem.presetId}
             onOpenUpgradePlans={(options) => {
-              openCodingPlanUpgrade({
+              openCodingPlanUpgrade?.({
                 providerId: selectedNavItem.presetId,
                 initialAudience: options.initialAudience,
                 funnelContext: options.funnelContext ?? undefined,
@@ -843,6 +847,9 @@ export function ModelProviderSectionDetail({
   }
 
   const customProvider = selectedNavItem.provider;
+  if (readOnlyCustomProvider) {
+    return <ReadOnlyProviderCard provider={customProvider} />;
+  }
   const customApiKeyUrl = customProvider.templateId
     ? getProviderFormApiKeyManagementUrl(customProvider)
     : undefined;

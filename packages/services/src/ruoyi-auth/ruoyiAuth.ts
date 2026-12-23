@@ -1,3 +1,4 @@
+import type { Event } from "@zcode/rpc";
 import { ServiceChannels } from "@zcode/shared";
 import { createServiceDescriptor } from "../descriptors.js";
 import type { RuoyiGatewayConfigSnapshot } from "./ruoyiGatewayConfigService.js";
@@ -19,6 +20,7 @@ export type RuoyiLoginResult = {
 };
 
 export interface IRuoyiAuthService {
+  readonly onDidInvalidateSession: Event<void>;
   restoreSession(): Promise<RuoyiSessionResult>;
   login(input: RuoyiLoginInput): Promise<RuoyiLoginResult>;
   logout(): Promise<void>;

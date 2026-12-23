@@ -122,14 +122,14 @@ describe("desktop renderer Vite dependency aliases", () => {
 
     expect(result?.config.define).toMatchObject({
       __ZCODE_ENV__: JSON.stringify("test"),
-      __ZCODE_PRODUCT_FLAVOR__: JSON.stringify("preview"),
+      __ZCODE_PRODUCT_FLAVOR__: JSON.stringify("production"),
       "import.meta.env.VITE_ZCODE_E2E_STORE_BRIDGE": JSON.stringify("1"),
     });
   });
 
-  it("ZCODE_PREVIEW_IDENTITY=1 让生产后端的 renderer 编译成 Preview 身份", async () => {
+  it("keeps YZCode renderer identity for test and production backend builds", async () => {
     vi.stubEnv("ZCODE_ENV", "production");
-    vi.stubEnv("ZCODE_PREVIEW_IDENTITY", "1");
+    vi.stubEnv("ZCODE_PREVIEW_IDENTITY", undefined);
     const desktopRoot = resolve(import.meta.dirname, "..");
     const configFile = resolve(desktopRoot, "vite.config.ts");
     const result = await loadConfigFromFile(
@@ -146,7 +146,7 @@ describe("desktop renderer Vite dependency aliases", () => {
 
     expect(result?.config.define).toMatchObject({
       __ZCODE_ENV__: JSON.stringify("production"),
-      __ZCODE_PRODUCT_FLAVOR__: JSON.stringify("preview"),
+      __ZCODE_PRODUCT_FLAVOR__: JSON.stringify("production"),
     });
   });
 });

@@ -36,14 +36,11 @@ export function useProviderModelDraft({
   }
   const resolveRef = useRef(resolve);
   resolveRef.current = resolve;
-  const resolveRecommended = useCallback(
-    (id: string) => {
-      if (!resolveRef.current) throw new Error("Model Config Resolution 未配置");
-      // 公共草稿持有个人意图；只向 Host 取推荐基线，不用半有效表单拼装第二份 Overlay。
-      return resolveRef.current(id, {});
-    },
-    [scopeKey],
-  );
+  const resolveRecommended = useCallback((id: string) => {
+    if (!resolveRef.current) throw new Error("Model Config Resolution 未配置");
+    // 公共草稿持有个人意图；只向 Host 取推荐基线，不用半有效表单拼装第二份 Overlay。
+    return resolveRef.current(id, {});
+  }, []);
   const smart = rawDraft.useRecommendedConfigValue !== false;
   const originalModelId =
     model.useRecommendedConfig !== false && !rawDraft.clearPersonalConfigValue
@@ -55,6 +52,7 @@ export function useProviderModelDraft({
     modelId: rawDraft.idValue,
     originalModelId,
     resolve: resolve ? resolveRecommended : undefined,
+    scopeKey,
   });
   const modelWithResolution = (
     resolution: ModelConfigResolution | null | undefined,
@@ -74,11 +72,15 @@ export function useProviderModelDraft({
     editGeneration.current += 1;
     setRawDraft(updateModelDraft(draft, patch, currentModel));
   };
-  const reset = (nextModel: ProviderSettingsFormModel) => {
-    editGeneration.current += 1;
-    config.cancel();
-    setRawDraft(createProviderModelDraftValues(nextModel));
-  };
+  const { cancel: cancelResolution } = config;
+  const reset = useCallback(
+    (nextModel: ProviderSettingsFormModel) => {
+      editGeneration.current += 1;
+      cancelResolution();
+      setRawDraft(createProviderModelDraftValues(nextModel));
+    },
+    [cancelResolution],
+  );
   const restore = async () => {
     const generation = ++editGeneration.current;
     const apply = (resolvedModel: ProviderSettingsFormModel) =>

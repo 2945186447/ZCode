@@ -205,6 +205,7 @@ export function NodeReplToolCallBlock(context: ToolCallBlockRenderContext) {
       ? hasVisibleResult || hasTechnicalDetails
       : toolCall.status === "failed" && (hasVisibleResult || hasTechnicalDetails);
   const canToggle = context.canToggle ?? hasDetails;
+  const { onOpenCodeViewer } = context;
   const summaryText = useMemo(
     () => (
       <span className="inline-flex min-w-0 items-center gap-2 font-normal text-foreground-subtle">
@@ -268,14 +269,14 @@ export function NodeReplToolCallBlock(context: ToolCallBlockRenderContext) {
         {model.persistedResult && fullResultLabel ? (
           <div className="flex flex-wrap items-center gap-2 text-ui-base text-foreground-subtle">
             <span>{fullResultLabel}</span>
-            {context.onOpenCodeViewer ? (
+            {onOpenCodeViewer ? (
               <Button
                 type="button"
                 variant="link"
                 size="xs"
                 className="px-0"
                 onClick={() =>
-                  context.onOpenCodeViewer?.({
+                  onOpenCodeViewer?.({
                     type: "file",
                     title: resultLabel,
                     path: model.persistedResult!.artifactPath,
@@ -344,7 +345,7 @@ export function NodeReplToolCallBlock(context: ToolCallBlockRenderContext) {
     ),
     [
       context.isRunning,
-      context.onOpenCodeViewer,
+      onOpenCodeViewer,
       copyDetailsLabel,
       copyResultLabel,
       detailContentLabel,

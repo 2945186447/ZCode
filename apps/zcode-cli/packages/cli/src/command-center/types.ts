@@ -14,6 +14,7 @@ import type {
   DynamicWorkflowRunResumeResult,
   DynamicWorkflowRunProgressPayload,
   DynamicWorkflowRunSessionSummary,
+  McpServerTransportType,
   PluginLoadOutcome,
   PluginMetadata,
   WorkflowRunSnapshot,
@@ -45,7 +46,7 @@ export type CommandCenterMcpStatus = {
   error?: string;
   status: "connecting" | "connected" | "disabled" | "disconnected" | "failed" | "untrusted";
   toolCount: number;
-  transport: "stdio" | "http" | "sse";
+  transport: McpServerTransportType;
   updatedAt: string;
 };
 

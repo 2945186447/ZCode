@@ -47,7 +47,7 @@ export function useExtra(value: number) { return useCallback(() => 1, [value]); 
   }
 });
 
-test("conditional Hooks block new files and remain visible in an admitted legacy file", async () => {
+test("conditional Hooks block both new files and formerly exempt files", async () => {
   const source = `import { useState } from "react";
 export function Example({ enabled }: { enabled: boolean }) {
   if (enabled) return useState(0)[0];
@@ -57,8 +57,8 @@ export function Example({ enabled }: { enabled: boolean }) {
   assert.equal(regular.code, 1);
   assert.equal(regular.diagnostics.find((item) => item.code === hooksRule)?.severity, "error");
   const legacy = await lint(source, "packages/ui/src/hooks/useZCodeAgentService.ts");
-  assert.equal(legacy.code, 0);
-  assert.equal(legacy.diagnostics.find((item) => item.code === hooksRule)?.severity, "warning");
+  assert.equal(legacy.code, 1);
+  assert.equal(legacy.diagnostics.find((item) => item.code === hooksRule)?.severity, "error");
 });
 
 test("precise callbacks and whole-object dependencies keep the native rule semantics", async () => {

@@ -71,9 +71,12 @@ export function useBotBoundGroups(bot: BotConfig) {
     const subscription = broadcastService.onMessage((message) => {
       if (message.channel === "bots:group-state") void reload();
     });
-    return () => {
+    const invalidateRequests = () => {
       alive.current = false;
       ++revision.current;
+    };
+    return () => {
+      invalidateRequests();
       subscription.dispose();
     };
   }, [broadcastService, reload]);

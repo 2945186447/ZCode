@@ -74,6 +74,8 @@ export function MarketingTouchProvider({
   const upgradeTargetRef = useRef(upgradeTargetProviderId);
   upgradeTargetRef.current = upgradeTargetProviderId;
   const user = useZCodeStore((state) => state.user);
+  const userRef = useRef(user);
+  userRef.current = user;
   const restoring = useZCodeStore((state) => state.isRestoringOAuthSession);
   const requestLogin = useZCodeStore((state) => state.requestLoginEntry);
   const openRewards = useOpenRewards();
@@ -86,7 +88,6 @@ export function MarketingTouchProvider({
   );
   const refreshStartEntitlementRef = useRef(startEntitlement.refresh);
   refreshStartEntitlementRef.current = startEntitlement.refresh;
-  const identity = user?.id ?? "anonymous";
   const createRuntime = useCallback(() => {
     const service = services.marketingTouchService;
     // 冷启动竞态修复：IntlProvider 读完 setting.json 之前 locale 只是占位初值（中文系统即 zh-CN），
@@ -177,7 +178,7 @@ export function MarketingTouchProvider({
                     if (!desktop) throw new Error("marketing_navigation_unavailable");
                     const requestId = marketingNavigation.getState().request!.id;
                     if (
-                      !openCodingPlanUpgrade(
+                      !openCodingPlanUpgrade?.(
                         { providerId: upgradeTargetRef.current },
                         {
                           signal: opening.signal,
@@ -246,7 +247,7 @@ export function MarketingTouchProvider({
             };
           }
         }
-        if (!user) {
+        if (!userRef.current) {
           requestLogin();
           return { status: "cancelled" };
         }
@@ -311,8 +312,6 @@ export function MarketingTouchProvider({
   }, [
     services,
     platform,
-    identity,
-    Boolean(user),
     restoring,
     locale,
     localeResolved,

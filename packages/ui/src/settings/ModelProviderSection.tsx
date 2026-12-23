@@ -185,6 +185,8 @@ function shouldShowPresetProviderForActiveOAuth(
   return family === providerFamilyDomain || (family !== null && availableFamilies.includes(family));
 }
 
+const EMPTY_CONNECTION_SELECTIONS: ProviderFamilyConnectionSelectionSettings = {};
+
 function clearPendingProviderFamilyConnectionSelection(
   selections: ProviderFamilyConnectionSelectionSettings,
   familyId: ProviderFamilyDomain,
@@ -239,6 +241,8 @@ export function resolveModelProviderSideSelectionKey(
  * 模型 Provider 设置只由 SettingsPage 注入 Local Host；这里不接收 workspaceIdentity，
  * 防止远程 workspace 误将 Provider Settings 的读写路由到远端 Environment。
  */
+const NO_REORDERABLE_PROVIDERS: ReadonlySet<string> = new Set();
+
 export function ModelProviderSection({
   workspacePath = "",
   connectivityWorkspacePath,
@@ -257,7 +261,7 @@ export function ModelProviderSection({
   const { intl, locale } = useZCodeIntl();
   const confirmDialog = useConfirmDialog();
   const platform = usePlatform();
-  const { modelSelectionService, oauthService } = useServices();
+  const { oauthService } = useServices();
   const {
     modelProviders,
     providerTemplates,
@@ -448,7 +452,8 @@ export function ModelProviderSection({
       authenticatedZaiEnterpriseProducts.snapshot?.productList,
     ],
   );
-  const connectionSelections = sharedSettings?.providerFamilyConnectionSelections ?? {};
+  const connectionSelections =
+    sharedSettings?.providerFamilyConnectionSelections ?? EMPTY_CONNECTION_SELECTIONS;
   const familyConnectionSettingsFailed = sharedSettingsError !== null && sharedSettings === null;
   const effectiveConnectionSelections = useMemo(
     () => ({
@@ -544,13 +549,12 @@ export function ModelProviderSection({
       });
     },
     [
-      refresh,
-      refreshAuthenticatedEnterpriseProducts,
-      refreshCodingPlanEntitlements,
-      refreshCodingPlanProducts,
-      refreshCodingPlanPurchaseTokenState,
-      refreshModelProviderPanelAfterAuthChange,
-    ],
+	refresh,
+	refreshAuthenticatedEnterpriseProducts,
+	refreshCodingPlanEntitlements,
+	refreshCodingPlanProducts,
+	refreshCodingPlanPurchaseTokenState
+],
   );
 
   const syncCodingPlanProviderOnce = useCallback(
@@ -913,9 +917,7 @@ export function ModelProviderSection({
       platform,
       updateSharedSettings,
       sharedSettings?.providerFamilyDomain,
-      modelSelectionService,
       refresh,
-      refreshCodingPlanEntitlements,
       refreshCodingPlanProducts,
       refreshCodingPlanPurchaseTokenState,
     ],
@@ -1188,12 +1190,12 @@ export function ModelProviderSection({
         );
       }}
       addProviderLabel={intl.formatMessage({ id: "settings.modelProvider.addProviderAction" })}
-      onAddProvider={() => setTemplatePickerOpen(true)}
+      onAddProvider={isDesktop ? undefined : () => setTemplatePickerOpen(true)}
       navigationGroups={navigationGroups}
       selectedNodeKey={selectedNodeKey}
       onSelectNavItem={handleSelectNavItem}
-      onReorderProviderIds={handleReorderProviderIds}
-      reorderableProviderIds={reorderableProviderIds}
+      onReorderProviderIds={isDesktop ? undefined : handleReorderProviderIds}
+      reorderableProviderIds={isDesktop ? NO_REORDERABLE_PROVIDERS : reorderableProviderIds}
     >
       {(invalidProviderTarget || navigationUnavailable) && !templatePickerOpen ? (
         <p role="alert" className="mb-3 text-ui-base text-destructive">
@@ -1218,6 +1220,7 @@ export function ModelProviderSection({
         />
       ) : (
         <ModelProviderSectionDetail
+          readOnlyCustomProvider={isDesktop}
           connectionSelections={effectiveConnectionSelections}
           activeProviderFamily={effectiveProviderFamilyDomain}
           providerSettingsView={providerSettingsView}

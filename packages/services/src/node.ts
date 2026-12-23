@@ -63,7 +63,7 @@ import { createGenUiService } from "./gen-ui/node.js";
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join, relative } from "node:path";
 import { prependPathEntries } from "#src/runtime-tools/runtimeToolResolver.js";
 import {
   createNodeProviderRuntimePathEnv,
@@ -83,6 +83,7 @@ import {
 } from "./onboarding/localUsageEvidence.js";
 import {
   buildLocalMediaPreviewUrl,
+  isRemoteWorkspaceIdentity,
   OAUTH_LINKED_BIGMODEL_KEY,
   OAUTH_SESSION_REVISION_KEY,
   type DynamicWorkflowMode,
@@ -1301,9 +1302,7 @@ export function createLocalServices(options: {
   forwardDynamicWorkflowUserMode?: (mode: DynamicWorkflowMode | undefined) => void;
   /** Desktop Host 请求 Main 登记已校验的插件 UI HTML，换取沙箱句柄。 */
   registerPluginSandbox?: (input: PluginSandboxRegisterInput) => Promise<PluginSandboxHandle>;
-  feedback?: Partial<
-    Omit<CreateFeedbackServiceOptions, "apiClient" | "credentialService" | "oauthService">
-  >;
+  feedback?: Partial<Omit<CreateFeedbackServiceOptions, "apiClient" | "credentialService">>;
   reportPluginTelemetryEvent?: (
     event: import("@zcode/shared").RendererTelemetryEventPayload,
   ) => void | Promise<void>;
@@ -1414,6 +1413,17 @@ export function createLocalServices(options: {
   cuaOperationStateReporter?: CuaOperationStateReporter;
 }): ServiceCollection {
   const isDesktopAttachedRemote = options?.serviceAuthorityMode === "desktop-attached-remote";
+  const ruoyiImageEnabled = options.serviceAuthorityMode === "desktop-local";
+  const legacyOAuthEnabled = !ruoyiImageEnabled;
+  const isRuoyiImageLocalWorkspace = (target: {
+    workspacePath: string;
+    workspaceIdentity?: string;
+    remoteSessionId?: string;
+  }) =>
+    !target.remoteSessionId &&
+    !isRemoteWorkspaceIdentity(target.workspaceIdentity ?? "") &&
+    isAbsolute(target.workspacePath) &&
+    !/^[/\\]{2}/u.test(target.workspacePath);
   // host / remote server 以前直接沿用当前进程环境启动后续服务。
   // GUI 启动的 desktop、SSH/WSL/Docker 拉起的 remote server 往往拿不到用户 login shell 里的 PATH，
   // 导致 bun 这类只在 shell profile 里追加的命令在 ZCode Agent/终端里不可见。
@@ -1442,6 +1452,8 @@ export function createLocalServices(options: {
   const settingService = createObservableSettingService(
     options?.settingService ?? localSettings!.service,
   );
+  const resolveLegacyZCodeJwt = async () =>
+    legacyOAuthEnabled ? credentialService.load("zcodejwttoken") : null;
   const resolveCurrentZCodeEndpointOrigin = async () =>
     resolveRuntimeZCodeEndpointOrigin(process.env, {
       overrideOrigin: (await settingService.get()).zcodeEndpointOrigin,
@@ -1514,40 +1526,28 @@ export function createLocalServices(options: {
     }
     await credentialService.delete(ruoyiHiddenProviderIdsCredentialKey);
   };
-  const clearRuoyiGatewayProviders = async () => {
-    const view = await providerRuntime.providerSettings.getView();
-    const hiddenProviderIds: string[] = [];
-    for (const provider of view.providers) {
-      if (provider.personalConfig) {
-        await providerRuntime.providerSettings.deletePersonalProvider(provider.providerId);
-      } else {
-        hiddenProviderIds.push(provider.providerId);
-        await providerRuntime.providerSettings.savePersonalProviderOverlay(
-          provider.providerId,
-          new ProviderConfig({ visibility: "hidden" }).toJSON(),
-        );
-      }
-    }
-    await credentialService.save(
-      ruoyiHiddenProviderIdsCredentialKey,
-      JSON.stringify(hiddenProviderIds),
+  const ruoyiGatewayProviderNamespace = "ruoyi:gateway";
+  const removeRuoyiGatewayProviders = async () => {
+    await providerRuntime.start();
+    await providerConfigRuntime.configService.replaceManagedPersonalProvider(
+      ruoyiGatewayProviderNamespace,
     );
-    await ruoyiGatewayConfigService.clear();
-    ruoyiGatewayProviderId = null;
+    await providerRuntime.registryService.refresh("ruoyi-gateway-cleared");
   };
-  let ruoyiGatewayProviderId: string | null = null;
   let syncRuoyiGatewayConfig: (
     snapshot: Awaited<ReturnType<typeof ruoyiGatewayConfigService.refresh>>,
+    apiKey?: string,
   ) => Promise<void> = async () => {
     throw new Error("RuoYi gateway provider sync is not initialized");
   };
-  const ruoyiAuthService = createRuoyiAuthService({
+  const { runGatewayImage: runRuoyiGatewayImage, ...ruoyiAuthService } = createRuoyiAuthService({
     fetchImpl: hostApiNetworkTransport.fetch,
     baseUrl: process.env.ZCODE_RUOYI_BASE_URL ?? "",
     credentialService,
     gatewayConfigService: ruoyiGatewayConfigService,
-    gatewayConfigSync: (snapshot) => syncRuoyiGatewayConfig(snapshot),
-    gatewayConfigClear: clearRuoyiGatewayProviders,
+    gatewayConfigSync: (snapshot, apiKey) => syncRuoyiGatewayConfig(snapshot, apiKey),
+    gatewayConfigClear: removeRuoyiGatewayProviders,
+    requireGatewaySync: options.serviceAuthorityMode === "desktop-local",
   });
   const zcodeJwtLogoutHandlerRef: {
     current: ((input: string | URL, headers: Headers) => void) | null;
@@ -1559,9 +1559,8 @@ export function createLocalServices(options: {
         ) => Promise<void>)
       | null;
   } = { current: null };
-  const oauthRequestObserversEnabled = shouldEnableOAuthRequestObservers(
-    options.serviceAuthorityMode,
-  );
+  const oauthRequestObserversEnabled =
+    legacyOAuthEnabled && shouldEnableOAuthRequestObservers(options.serviceAuthorityMode);
   const apiClient = createNodeApiClient({
     fetchImpl: hostApiNetworkTransport.fetch,
     resolveAssociatedCredentialRefresh: oauthRequestObserversEnabled
@@ -1590,12 +1589,10 @@ export function createLocalServices(options: {
     isBusinessUnauthorizedRequest: oauthRequestObserversEnabled
       ? (input, _headers) => isOAuthBusinessRequest({ input, credentialService })
       : undefined,
-    resolveBusinessCredentialValidationRequest: (input, headers) =>
-      resolveOAuthBusinessCredentialValidationRequest({
-        input,
-        headers,
-        credentialService,
-      }),
+    resolveBusinessCredentialValidationRequest: legacyOAuthEnabled
+      ? (input, headers) =>
+          resolveOAuthBusinessCredentialValidationRequest({ input, headers, credentialService })
+      : undefined,
     resolveZCodeEndpointOrigin: resolveCurrentZCodeEndpointOrigin,
     resolveClientLanguage: options?.resolveClientLanguage,
   });
@@ -1606,7 +1603,8 @@ export function createLocalServices(options: {
   // onboarding 完成记录：userId 由登录态补全（apikey/未登录为 null），见 docs/onboarding-record-spec.md。
   const onboardingEvidenceLogger = createServiceLogger("onboardingRecordService");
   const onboardingRecordService = createOnboardingRecordService({
-    loadUserId: async () => (await oauthCredentialRepo.loadActiveUserProfile())?.id ?? null,
+    loadUserId: async () =>
+      legacyOAuthEnabled ? ((await oauthCredentialRepo.loadActiveUserProfile())?.id ?? null) : null,
     // 老用户使用证据不能只查 tasks-index：索引是 session 同步器的衍生投影，同步器在
     // agent/provider 就绪后才回填，而判定在登录完成、主界面挂载时执行，早于回填——
     // 2026-10 线上误弹：索引重建后登录瞬间判定看到空索引，老用户被当成新用户弹出引导
@@ -1655,12 +1653,16 @@ export function createLocalServices(options: {
     },
   });
   const loadOAuthAccountMaterial = (family: ProviderFamilyDomain) =>
-    oauthCredentialRepo.loadFamilyMaterial(family);
+    legacyOAuthEnabled ? oauthCredentialRepo.loadFamilyMaterial(family) : Promise.resolve(null);
   // Start 与付费套餐分开取材料：国内无关联账号只有 Start 材料（ZCode 主体与共享 JWT）。
   const loadStartPlanMaterial = (family: ProviderFamilyDomain) =>
-    oauthCredentialRepo.loadStartPlanMaterial(family);
+    legacyOAuthEnabled ? oauthCredentialRepo.loadStartPlanMaterial(family) : Promise.resolve(null);
   const loadOAuthFamilyTokenSet = async (providerId: string) => {
-    if (providerId !== ZAI_PROVIDER_ID && providerId !== BIGMODEL_PROVIDER_ID) return null;
+    if (
+      !legacyOAuthEnabled ||
+      (providerId !== ZAI_PROVIDER_ID && providerId !== BIGMODEL_PROVIDER_ID)
+    )
+      return null;
     const account = await loadOAuthAccountMaterial(providerId);
     return account
       ? {
@@ -1767,7 +1769,7 @@ export function createLocalServices(options: {
       fetchRelease: (endpointOrigin, signal, { reuseUrl }) =>
         fetchZCodeBuiltinRemoteRelease({
           apiClient,
-          resolveZcodeJwtToken: () => credentialService.load("zcodejwttoken"),
+          resolveZcodeJwtToken: resolveLegacyZCodeJwt,
           endpointOrigin,
           signal,
           appVersion: ZCODE_VERSION,
@@ -1800,6 +1802,7 @@ export function createLocalServices(options: {
     readLegacyProviders: () => readLegacyZCodeConfigProviders(),
   });
   const officialAccountProviderEnabled =
+    legacyOAuthEnabled &&
     options.serviceAuthorityMode !== "desktop-local" &&
     options.serviceAuthorityMode !== "desktop-attached-remote";
   const officialAccountProviderConfigSource = officialAccountProviderEnabled
@@ -1932,6 +1935,7 @@ export function createLocalServices(options: {
   const pluginSyncService = createPluginSyncService();
   const pluginUiAccounts = createPluginUiAccountBindings({
     async readAccount() {
+      if (!legacyOAuthEnabled) return [null, null];
       const provider = await oauthCredentialRepo.loadActiveProvider();
       const profile = provider ? await oauthCredentialRepo.loadUserProfile(provider) : null;
       return [provider, profile?.id ?? null];
@@ -1972,80 +1976,32 @@ export function createLocalServices(options: {
   });
   const subagentsService = createSubagentsService({
     isDesktopRuntime: true,
+    builtInImageAgentEnabled: ruoyiImageEnabled,
   });
-  const commandsService = createCommandsService({ isDesktopRuntime: true });
-  const hooksService = createHooksService({
-    grantWorkspaceHookTrust: (params) => zcodeAgentService.grantWorkspaceHookTrust(params),
-  });
-  const memoryService = createMemoryService();
+  // Service instances are created at registration time below; keep one owner per registration.
   // 只要当前进程已经装配 Provider Runtime，就由该 Environment 自己的 Selection View
   // 决定执行就绪状态。Desktop-attached remote 也读取远端自己的 Config/Account Facts。
-  syncRuoyiGatewayConfig = async (snapshot) => {
+  syncRuoyiGatewayConfig = async (snapshot, apiKey) => {
     await restoreRuoyiHiddenProviders();
-    if (!snapshot.available || !snapshot.gatewayBaseUrl || !snapshot.apiType) return;
-    const providerSettings = providerRuntime.providerSettings;
-    const apiKey = await credentialService.load("ruoyi:gateway:api_key");
-    if (!apiKey) throw new Error("RuoYi gateway credential is unavailable");
-    const providerName = snapshot.providerName ?? "yonzee";
-    const view = await providerSettings.getView();
-    // 兼容旧版本已下发的“若依网关”，首次刷新时直接迁移同一个 Provider，避免产生重复供应商。
-    const existing = view.providers.find(
-      (provider) => provider.providerName === providerName || provider.providerName === "若依网关",
-    );
-    ruoyiGatewayProviderId = existing?.providerId ?? ruoyiGatewayProviderId;
-    if (
-      existing &&
-      existing.providerName === providerName &&
-      existing.effectiveConfig.api?.baseUrl === snapshot.gatewayBaseUrl &&
-      existing.effectiveConfig.api?.type === snapshot.apiType &&
-      existing.effectiveConfig.access?.type === "api-key" &&
-      existing.effectiveConfig.access.apiKey === apiKey &&
-      snapshot.models.every((model) =>
-        existing.models.some((current) => current.modelId === model.modelId),
-      )
-    ) {
+    if (!snapshot.available) {
+      await removeRuoyiGatewayProviders();
       return;
     }
-    const initialConfig = new ProviderConfig({
-      api: new ProviderApiConfig({ type: snapshot.apiType, baseUrl: snapshot.gatewayBaseUrl }),
-      access: new ApiKeyAccessConfig({ apiKey }),
-      personalModelIds: [],
-      modelOrder: [],
-    });
-    if (!ruoyiGatewayProviderId) {
-      ruoyiGatewayProviderId = (
-        await providerSettings.createPersonalProvider({
-          providerName,
-          initialConfig: initialConfig.toJSON(),
-        })
-      ).providerId;
-    } else {
-      await providerSettings.savePersonalProviderOverlay(
-        ruoyiGatewayProviderId,
-        initialConfig.toJSON(),
-        {
-          providerName,
-        },
-      );
-    }
-    const existingModelIds = new Set(existing?.models.map((model) => model.modelId) ?? []);
-    for (const model of snapshot.models) {
-      if (existingModelIds.has(model.modelId)) continue;
-      // 先按 Provider 的 openai-responses API 解析内置模型规则，再写入模型。
-      // 这样动态下发的模型使用 OpenAI Responses 的参数映射，而不是空配置的通用回退。
-      const recommendedConfig = (
-        await providerSettings.resolveModelConfig({
-          providerId: ruoyiGatewayProviderId,
-          modelId: model.modelId,
-        })
-      ).inheritedConfig;
-      await providerSettings.addPersonalModel(
-        ruoyiGatewayProviderId,
-        model.modelId,
-        recommendedConfig,
-        true,
-      );
-    }
+    if (!snapshot.gatewayBaseUrl || !snapshot.apiType) return;
+    if (!apiKey) throw new Error("RuoYi gateway credential is unavailable");
+    await providerRuntime.start();
+    await providerConfigRuntime.configService.replaceManagedPersonalProvider(
+      ruoyiGatewayProviderNamespace,
+      {
+        name: snapshot.providerName ?? "yonzee",
+        config: new ProviderConfig({
+          api: new ProviderApiConfig({ type: snapshot.apiType, baseUrl: snapshot.gatewayBaseUrl }),
+          access: new ApiKeyAccessConfig({ apiKey }),
+        }),
+        modelIds: snapshot.models.map((model) => model.modelId),
+      },
+    );
+    await providerRuntime.registryService.refresh("ruoyi-gateway-synced");
   };
   const modelSelectionReadinessSource = providerRuntime.modelSelection;
   const agentAccountProviderConfigSource = accountProviderConfigSource;
@@ -2729,6 +2685,40 @@ export function createLocalServices(options: {
         throw new Error("Topic resource authorization is unavailable");
       return bots.validateTopicResource({ ...request, signal });
     },
+    ruoyiGatewayImageResolver: ruoyiImageEnabled
+      ? async (request, claimedWorkspacePath, assertOwner) => {
+          const reject = (reason: string): never => {
+            createServiceLogger("ruoyi-image").warn(
+              undefined,
+              "RuoYi image task ownership rejected",
+              { reason },
+            );
+            throw new Error("RuoYi image request must belong to the active local session");
+          };
+          if (
+            !isRuoyiImageLocalWorkspace(request) ||
+            !isRuoyiImageLocalWorkspace({ ...request, workspacePath: claimedWorkspacePath })
+          )
+            reject("workspace-not-local");
+          const repository = await taskIndexRepo.getProjectRepository();
+          const taskCwd = repository.readTaskCwd({ ...request, taskId: request.sessionId });
+          const workspacePath = taskCwd ?? request.workspacePath;
+          if (!isRuoyiImageLocalWorkspace({ ...request, workspacePath }))
+            reject("task-cwd-not-local");
+          if (relative(workspacePath, claimedWorkspacePath) !== "")
+            reject(taskCwd === null ? "workspace-root-mismatch" : "task-cwd-mismatch");
+          const assertSessionOwner = () => {
+            assertOwner();
+            if (repository.readTaskCwd({ ...request, taskId: request.sessionId }) !== taskCwd)
+              reject("task-cwd-changed");
+          };
+          return runRuoyiGatewayImage({
+            ...request,
+            workspacePath,
+            assertOwner: assertSessionOwner,
+          });
+        }
+      : undefined,
     // 官方 Server MCP 身份头：host 是唯一身份权威，Agent 经反向请求索取。
     // Provider 存在性读取正式 Model Selection View；不恢复旧 Provider Snapshot。
     officialMcpAuthHeadersResolver: officialMcpEnabled
@@ -2803,9 +2793,10 @@ export function createLocalServices(options: {
       const telemetryConfigured = Boolean(
         telemetryEnv.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT || telemetryEnv.OTEL_EXPORTER_OTLP_ENDPOINT,
       );
-      const telemetryProfile = telemetryConfigured
-        ? await oauthCredentialRepo.loadActiveUserProfile().catch(() => null)
-        : null;
+      const telemetryProfile =
+        telemetryConfigured && legacyOAuthEnabled
+          ? await oauthCredentialRepo.loadActiveUserProfile().catch(() => null)
+          : null;
       const telemetryDeviceMid = telemetryConfigured
         ? options?.agentTelemetry?.getDeviceMid?.()?.trim()
         : undefined;
@@ -2813,6 +2804,8 @@ export function createLocalServices(options: {
       // 先拿到尚不存在的 provider_config.json 并发布短暂空 Registry。
       await providerConfigRuntime.start();
       return {
+        ZCODE_RUOYI_IMAGE_MCP:
+          ruoyiImageEnabled && isRuoyiImageLocalWorkspace(context) ? "1" : undefined,
         [ZCODE_PREINSTALLED_TOOLS_AVAILABLE_ENV]:
           !isDesktopAttachedRemote && options.preinstalledToolsBinDir ? "1" : undefined,
         ...(!isDesktopAttachedRemote && options.preinstalledToolsBinDir
@@ -3110,32 +3103,6 @@ export function createLocalServices(options: {
         warn: (message) => botLog.warn(message),
       })
     : undefined;
-  const oauthService = createOAuthService(credentialService, {
-    captureCredentialGuard: () => credentialService.captureRecoveryGuard(),
-    apiClient,
-    onProviderLogout: handleOAuthProviderLogout,
-  });
-  associatedProfileRefreshRef.current = async (expected) => {
-    await oauthService.refreshAccountProfile(expected);
-  };
-  const zcodeJwtLogoutLogger = createServiceLogger("zcode-jwt-logout");
-  zcodeJwtLogoutHandlerRef.current = (input, headers) => {
-    // 条件退出本身已串行去重；不能丢弃等待旧候选期间到来的新凭据 401。
-    void oauthService
-      .logoutIfCurrentCredentialRequest(input, headers)
-      .then((invalidated) => {
-        // 401 分类后可能已完成新登录；只有队列内真正清理的旧会话才广播过期。
-        if (invalidated) {
-          void broadcastService.send({
-            channel: ZCODE_JWT_INVALID_BROADCAST_CHANNEL,
-            payload: {},
-          });
-        }
-      })
-      .catch((error) => {
-        zcodeJwtLogoutLogger.warn("ZCode JWT logout failed", { error });
-      });
-  };
   // Desktop Host 曾从 Settings View 再扫描一次 Account Provider，既绕开
   // Registry 的 entitlement/executable 事实，也在多个套餐同时可见时无法唯一选择。
   // 闲时服务与 Host 派发必须共享同一个 Registry-backed 凭据解析闭包。
@@ -3186,6 +3153,7 @@ export function createLocalServices(options: {
     apiClient,
     baseUrl: buildRuntimeZCodeApiUrl(process.env, "/api/v1"),
     tokenProvider: async (): Promise<string | null> => {
+      if (!legacyOAuthEnabled) return null;
       const activeProvider = await oauthCredentialRepo.getActiveProvider();
       if (!activeProvider) {
         return null;
@@ -3215,7 +3183,7 @@ export function createLocalServices(options: {
       IMarketingTouchService,
       createMarketingTouchService({
         apiClient,
-        getToken: () => credentialService.load("zcodejwttoken"),
+        getToken: resolveLegacyZCodeJwt,
         getDeviceMid: () => options?.agentTelemetry?.getDeviceMid?.(),
         baseUrl: buildRuntimeZCodeApiUrl(process.env, "/"),
         appVersion: ZCODE_VERSION,
@@ -3292,7 +3260,6 @@ export function createLocalServices(options: {
       }),
     )
     .register(IFileWatcherService, createFileWatcherService())
-    .register(IOAuthService, oauthService)
     .register(IRuoyiAuthService, ruoyiAuthService)
     .register(ISourceServerWorkspaceService, sourceServerWorkspaceService)
     .register(
@@ -3311,7 +3278,7 @@ export function createLocalServices(options: {
       IClientConfigService,
       createClientConfigService({
         apiClient,
-        resolveZcodeJwtToken: () => credentialService.load("zcodejwttoken"),
+        resolveZcodeJwtToken: resolveLegacyZCodeJwt,
         resolveRequestContext: async () => ({
           endpointOrigin: await resolveCurrentZCodeEndpointOrigin(),
           appVersion: ZCODE_VERSION,
@@ -3553,11 +3520,38 @@ export function createLocalServices(options: {
         ...options?.feedback,
         apiClient,
         credentialService,
-        oauthService,
         enabled: officialAccountProviderEnabled,
       }),
     )
     .register(IPromptAttachmentTransferService, createLocalPromptAttachmentTransferService());
+
+  if (legacyOAuthEnabled) {
+    const oauthService = createOAuthService(credentialService, {
+      captureCredentialGuard: () => credentialService.captureRecoveryGuard(),
+      apiClient,
+      onProviderLogout: handleOAuthProviderLogout,
+    });
+    services.register(IOAuthService, oauthService);
+    associatedProfileRefreshRef.current = async (expected) => {
+      await oauthService.refreshAccountProfile(expected);
+    };
+    const zcodeJwtLogoutLogger = createServiceLogger("zcode-jwt-logout");
+    zcodeJwtLogoutHandlerRef.current = (input, headers) => {
+      void oauthService
+        .logoutIfCurrentCredentialRequest(input, headers)
+        .then((invalidated) => {
+          if (invalidated) {
+            void broadcastService.send({
+              channel: ZCODE_JWT_INVALID_BROADCAST_CHANNEL,
+              payload: {},
+            });
+          }
+        })
+        .catch((error) => {
+          zcodeJwtLogoutLogger.warn("ZCode JWT logout failed", { error });
+        });
+    };
+  }
 
   // 即使初始配置关闭也必须登记 lifecycle disposer：terminal fence 需要早于任意延迟 setting/acquire
   // 恢复，不能把"当前还没有 Helper"误当成"不需要生命周期所有者"。dispose 时串行 stop host。
@@ -3633,7 +3627,7 @@ export function createLocalServices(options: {
       IVoiceInputService,
       createVoiceInputService({
         apiClient,
-        getToken: () => credentialService.load("zcodejwttoken"),
+        getToken: resolveLegacyZCodeJwt,
         resolveOrigin: resolveCurrentZCodeEndpointOrigin,
         createSocket: (url) => hostApiNetworkTransport.createWebSocket(url),
       }),

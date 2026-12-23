@@ -2,7 +2,7 @@ import { mkdtempSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createConfig } from "../src/config/index.js";
 import {
   buildWorkspaceHookBundleSnapshot,
@@ -34,6 +34,7 @@ async function readJsonIfDefined(path: string): Promise<unknown | undefined> {
 }
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   await Promise.all(roots.splice(0).map((root) => rm(root, { force: true, recursive: true })));
 });
 
@@ -50,6 +51,47 @@ afterEach(async () => {
  * 逻辑的副本（Runtime 从未进入等式），改不了 Runtime 分叉；本测试补上 Runtime 真实侧。
  */
 describe("workspace hook Settings/Runtime dual builder digest parity (D17 runtime entry)", () => {
+  it("discovers only the host product's project configuration across a Git worktree", async () => {
+    const root = makeRoot();
+    const workspace = join(root, "nested");
+    await mkdir(join(root, ".git"));
+    const legacy = join(root, "zcode.json");
+    const zcode = join(root, ".zcode", "config.json");
+    const yzcode = join(root, ".yzcode", "config.json");
+    const nestedYzcode = join(workspace, ".yzcode", "config.json");
+    const config = (name: string) => ({
+      hooks: { enabled: true, events: { Stop: [{ hooks: [{ type: "command", command: name }] }] } },
+      mcp: { servers: { [name]: { type: "stdio", command: name, cwd: "scripts" } } },
+      plugins: { dirs: ["plugins"] },
+    });
+    await Promise.all([
+      writeJson(legacy, config("legacy")),
+      writeJson(zcode, config("zcode")),
+      writeJson(yzcode, config("yzcode")),
+      writeJson(nestedYzcode, config("nested")),
+    ]);
+    const options = { workingDirectory: workspace, skipUserConfig: true, env: {} };
+    vi.stubEnv("ZCODE_PRODUCT_DATA_DIR", ".yzcode");
+    const runtime = createConfig(options);
+    const discovery = await readWorkspaceHookProjectSources({ workingDirectory: workspace });
+    expect(runtime.sources.project.paths).toEqual([yzcode, nestedYzcode]);
+    expect(runtime.sources.project.mcpServerNames).toEqual(["yzcode", "nested"]);
+    expect(runtime.config.mcp.servers.yzcode).toMatchObject({ cwd: join(root, "scripts") });
+    expect(discovery.errors).toEqual([]);
+    expect(discovery.sources).toMatchObject([
+      { canonicalPath: yzcode, baseDir: root, configFileKind: ".yzcode/config.json", editable: false },
+      { canonicalPath: nestedYzcode, baseDir: workspace, configFileKind: ".yzcode/config.json", editable: true },
+    ]);
+    expect(createConfig({ ...options, projectConfigPath: legacy }).sources.project.paths).toEqual([
+      yzcode, nestedYzcode, legacy,
+    ]);
+
+    await Promise.all([rm(yzcode), rm(nestedYzcode)]);
+    expect(createConfig(options).sources.project.paths).toEqual([]);
+    expect((await readWorkspaceHookProjectSources({ workingDirectory: workspace })).sources).toEqual([]);
+    vi.stubEnv("ZCODE_PRODUCT_DATA_DIR", undefined);
+    expect(createConfig(options).sources.project.paths).toEqual([legacy, zcode]);
+  });
   it("Runtime createConfig snapshot 与 Settings 装配公式产出一致 digest", async () => {
     const home = makeRoot();
     const workspace = makeRoot();

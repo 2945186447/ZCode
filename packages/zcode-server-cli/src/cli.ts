@@ -22,6 +22,7 @@ import {
 import { requestControl } from "./ipc/controlClient.js";
 import type { ServiceDescriptor } from "./platform/serviceManager.js";
 import {
+  createServerRuntimeEnv,
   resolveCanonicalServerLayout,
   resolveServerLayout,
   validateUninstallTarget,
@@ -134,12 +135,13 @@ export async function runServerCli(
       command === "proxy-stdio" || (command === "server" && parsed.argv[1] === "proxy-stdio");
     const migrateRetryRequested = command === "migrate" && parsed.argv[1] === "retry";
     if (!command) {
-      return await (io.legacyDelegate?.(parsed.argv) ?? delegateLegacyCli(parsed.argv, io));
+      return await (io.legacyDelegate?.(parsed.argv) ??
+        delegateLegacyCli(parsed.argv, io, parsed.layout));
     }
     // 同一物理 data-root 的符号链接别名会派生不同 control endpoint 和 OS service
     // identity。生命周期命令统一在 IO 前收敛 root，避免第二个 Supervisor 绕过探测重复注册。
     const layout =
-      ["serve", "status", "stop", "restart", "update", "uninstall"].includes(command) ||
+      ["serve", "status", "running-tasks", "stop", "restart", "update", "uninstall"].includes(command) ||
       proxyStdioRequested ||
       migrateRetryRequested
         ? await resolveCanonicalServerLayout(parsed.layout.serverRoot)
@@ -178,7 +180,22 @@ export async function runServerCli(
       if (!workspacePath) throw new Error("migrate retry requires --path");
       if (!isAbsolute(workspacePath)) throw new Error("migrate retry --path must be absolute");
       const result = await (
-        runtimeOptions.workspaceAliasRepo ?? new SourceServerWorkspaceAliasRepo()
+        runtimeOptions.workspaceAliasRepo ??
+        new SourceServerWorkspaceAliasRepo(
+          layout.productDataDir === ".yzcode"
+            ? {
+                taskDbPath: join(dirname(layout.sharedCredentialsFile), "tasks-index.sqlite"),
+                sessionDbPath: join(
+                  layout.dataBaseDir,
+                  layout.productDataDir,
+                  "cli",
+                  "db",
+                  "db.sqlite",
+                ),
+                backupRoot: join(layout.serverRoot, "migration-backups"),
+              }
+            : undefined,
+        )
       ).retryFailedWorkspace(workspacePath);
       stdout(io, json ? { ok: true, ...result } : `Migration recovered: ${result.canonicalKey}`);
       return 0;
@@ -249,7 +266,8 @@ export async function runServerCli(
         }
       }
       default:
-        return await (io.legacyDelegate?.(parsed.argv) ?? delegateLegacyCli(parsed.argv, io));
+        return await (io.legacyDelegate?.(parsed.argv) ??
+          delegateLegacyCli(parsed.argv, io, layout));
     }
   } catch (error: unknown) {
     if (json) {
@@ -402,11 +420,7 @@ async function runServe(
         {
           detached: true,
           stdio: "ignore",
-          env: {
-            ...process.env,
-            ZCODE_DATA_BASE_DIR: layout.dataBaseDir,
-            ZCODE_SERVER_ROOT: layout.serverRoot,
-          },
+          env: createServerRuntimeEnv(layout),
         },
       );
       child.unref();
@@ -506,11 +520,8 @@ async function runServe(
         const runtimeNode = runtimeRoot
           ? join(runtimeRoot, process.platform === "win32" ? "node.exe" : "node")
           : process.execPath;
-        const inheritedEnv = {
-          ...process.env,
-          ZCODE_DATA_BASE_DIR: layout.dataBaseDir,
-          ZCODE_SERVER_ROOT: layout.serverRoot,
-        };
+        // OS 用户服务不继承连接 shell；每次 fork 都按安装根恢复产品环境。
+        const inheritedEnv = createServerRuntimeEnv(layout);
         const releaseWiring = runtimeRoot
           ? createReleaseAgentWiring(runtimeRoot, runtimeNode, inheritedEnv)
           : runtimeOptions.bundledAgentWiring;
@@ -965,7 +976,11 @@ async function readControlStatus(
   }
 }
 
-async function delegateLegacyCli(argv: readonly string[], io: CliIO): Promise<number> {
+async function delegateLegacyCli(
+  argv: readonly string[],
+  io: CliIO,
+  layout: ReturnType<typeof resolveServerLayout>,
+): Promise<number> {
   const candidate =
     process.env.ZCODE_LEGACY_CLI_ENTRY?.trim() ||
     join(dirname(fileURLToPath(import.meta.url)), "zcode.cjs");
@@ -975,6 +990,11 @@ async function delegateLegacyCli(argv: readonly string[], io: CliIO): Promise<nu
     stdout(io, argv.length ? `Unknown command: ${argv[0]}` : "ZCode TUI");
     return argv.length ? 1 : 0;
   }
-  const child = fork(candidate, [...argv], { stdio: "inherit" });
+  const child = fork(candidate, [...argv], {
+    stdio: "inherit",
+    ...(layout.productDataDir === ".yzcode"
+      ? { env: createServerRuntimeEnv(await resolveCanonicalServerLayout(layout.serverRoot)) }
+      : {}),
+  });
   return await new Promise<number>((resolve) => child.once("exit", (code) => resolve(code ?? 1)));
 }

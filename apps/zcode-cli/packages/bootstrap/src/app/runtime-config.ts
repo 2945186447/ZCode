@@ -2,7 +2,13 @@ import type { ConfigResult } from "@zcode/adapters/config";
 import { GEN_UI_OUTPUT_ROOT_ENV } from "@zcode/shared/node";
 import { resolveInitialModelSelection, type ModelSelectionOptions } from "@zcode/provider";
 import { resolveBashTimeoutPolicy, type AgentProfile, type AgentRuntimeConfig } from "@zcode/core";
-import type { BuiltInSubagentModelSelectionOverrides, BuiltInSubagentName } from "@zcode/shared";
+import {
+  createBuiltInImageAgentProfile,
+  IMAGE_SUBAGENT_NAME,
+  isRemoteWorkspaceIdentity,
+  type BuiltInSubagentModelSelectionOverrides,
+  type BuiltInSubagentName,
+} from "@zcode/shared";
 import {
   type CollaborationMode,
   type HookConfigSource,
@@ -19,6 +25,34 @@ import {
   resolveRegistryModelSelection,
   type ResolvedRegistrySelection,
 } from "./provider-registry-selection.js";
+
+export function resolveImageAgentProfiles(
+  profiles: readonly AgentProfile[],
+  options: ZCodeAppOptions,
+  mcp: Partial<McpConfigurationSnapshot>,
+): readonly AgentProfile[] {
+  const builtIn = options.builtInMcpServers?.["gpt-image"];
+  if (mcp.enabled !== true || builtIn?.type !== "in-process" || builtIn.source?.kind !== "builtin")
+    return profiles;
+  if (
+    options.runtimeConfig?.remoteSessionId ||
+    isRemoteWorkspaceIdentity(options.runtimeConfig?.memory?.workspaceIdentity ?? "")
+  )
+    return profiles;
+  return [
+    ...profiles.filter(
+      (profile) =>
+        profile.name.toLowerCase() !== IMAGE_SUBAGENT_NAME &&
+        profile.name.toLowerCase() !== "gpt-image",
+    ),
+    createBuiltInImageAgentProfile({
+      modelSelection:
+        options.runtimeConfig?.subagents?.builtInModelSelectionOverrides?.[IMAGE_SUBAGENT_NAME],
+      inheritParentModel:
+        options.runtimeConfig?.subagents?.builtInModelInheritParent?.includes(IMAGE_SUBAGENT_NAME),
+    }),
+  ];
+}
 
 interface ResolvedAppRuntimeConfig {
   runtimeConfig: AgentRuntimeConfig;
@@ -89,6 +123,7 @@ export function resolveAppRuntimeConfig(input: {
   const mcpServers = { ...input.mcpConfiguration.servers };
   const untrustedProjectMcpServers = new Set<string>();
   for (const [name, config] of Object.entries(mcpServers)) {
+    if (config.type === "in-process") continue;
     if (
       config.source?.kind === "workspace" ||
       (!config.source && configResult.sources.mcp.serverSources[name] === "project")
@@ -161,7 +196,11 @@ export function resolveAppRuntimeConfig(input: {
         ...(input.builtInSubagentModelInheritParent ?? []),
         ...(options.runtimeConfig?.subagents?.builtInModelInheritParent ?? []),
       ].filter((name) => !runtimeBuiltInModelSelectionOverrides[name]),
-      profiles: [...(options.runtimeConfig?.subagents?.profiles ?? []), ...subagentProfiles],
+      profiles: resolveImageAgentProfiles(
+        [...(options.runtimeConfig?.subagents?.profiles ?? []), ...subagentProfiles],
+        options,
+        input.mcpConfiguration,
+      ),
     },
     memory: {
       cliStorageRoot,

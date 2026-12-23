@@ -1,4 +1,6 @@
-# ZCode Preview 内部测试包
+# 历史记录：ZCode Preview 内部测试包
+
+> 此方案已被 YZCode 单产品身份取代。当前桌面安装包固定为 `YZCode` / `com.yzcode.desktop` / `yzcode`；测试与生产后端不是不同的产品身份。下文仅保留历史决策，不作为当前构建指南。
 
 ## Feature Summary
 

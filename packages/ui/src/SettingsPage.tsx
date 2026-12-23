@@ -66,7 +66,10 @@ import {
   type SettingsModelProviderTarget,
   type SettingsWorktreesTarget,
 } from "@/lib/settingsNavigation.js";
-import { WorktreesSettingsSection } from "@/managed-worktrees/index.js";
+import {
+  WorktreesSettingsSection,
+  type WorktreesSettingsSectionProps,
+} from "@/managed-worktrees/index.js";
 import { readSidebarUsageCodingPlanSourcePreference } from "@/lib/sidebarUsageCodingPlanProviderPreference.js";
 import {
   resolveEntitledAccountProviderAccess,
@@ -317,10 +320,9 @@ export function SettingsPage({
   windowsWindowControlsRightPaddingPx: _windowsWindowControlsRightPaddingPx,
   captionWorkspacePath,
   onBack,
+  onOpenTask,
   onCreateTask,
-  onOpenWorkspace,
   onOpenRemoteWorkspace,
-  allowOpenWorkspace = true,
   onLogin,
   onLogout,
   user,
@@ -332,6 +334,7 @@ export function SettingsPage({
   windowsWindowControlsRightPaddingPx?: number;
   captionWorkspacePath?: string | null;
   onBack?: () => void;
+  onOpenTask?: WorktreesSettingsSectionProps["onOpenTask"];
   onCreateTask?: (request?: CreateTaskRequest) => void;
   onOpenWorkspace?: () => void;
   onOpenRemoteWorkspace?: (preference?: RemoteConnectionOpenPreference) => void;
@@ -725,6 +728,7 @@ export function SettingsPage({
   }, [selectedUsageCodingPlanSource, usageActiveTab, usageCodingPlanSources]);
   const visibleUsageActiveTab: UsageStatsSectionTab = isDesktop ? "app" : usageActiveTab;
   // 「通用」页「打开引导」打开职业引导；迁移向导只从数据同步页「迁移」进入。
+  const setNewUserOnboardingOpen = useZCodeStore((state) => state.setNewUserOnboardingOpen);
   const openOccupationOnboarding = () => setNewUserOnboardingOpen(true);
   const requestMigrationDialog = useZCodeStore((state) => state.requestOnboardingDialog);
   const setActiveSettingsSection = useCallback(
@@ -2178,6 +2182,7 @@ export function SettingsPage({
                             <PluginsSection
                               key={`mcp:${settingsSectionNavigationVersion}`}
                               mode="mcp"
+                              isDesktop={Boolean(isDesktop)}
                               initialScopeKey={pluginScopeKey}
                               isWebRemoteControl={isWebRemoteControl}
                               workspacePath={activeWorkspacePath}
@@ -2229,6 +2234,7 @@ export function SettingsPage({
                               workspacePath={activeWorkspacePath}
                               workspaceIdentity={activeWorkspaceIdentity}
                               {...(worktreesTarget ? { initialTarget: worktreesTarget } : {})}
+                              onOpenTask={onOpenTask}
                             />
                           ) : activeSection === "usage" ? (
                             <UsageStatsSection

@@ -2,10 +2,15 @@ import { resolveEffectiveMcpConfiguration } from "../src/mcp-config.js";
 import type { McpServerConfig } from "@zcode/contracts";
 import { describe, expect, it } from "vitest";
 import { createConfig } from "@zcode/adapters/config";
-import { ZCODE_CUA_OFFICIAL_PLUGIN_ID, ZCODE_PLUGIN_ID_ENV_KEY } from "@zcode/shared";
+import {
+  ZCODE_CUA_OFFICIAL_PLUGIN_ID,
+  ZCODE_PLUGIN_ID_ENV_KEY,
+  IMAGE_SUBAGENT_NAME,
+} from "@zcode/shared";
 import { ProviderRegistry } from "@zcode/provider";
 import {
   resolveAppRuntimeConfig as resolveProductionAppRuntimeConfig,
+  resolveImageAgentProfiles,
   runtimeConfigLogContext,
 } from "../src/app/runtime-config.js";
 
@@ -22,7 +27,7 @@ function resolveAppRuntimeConfig(
   },
 ) {
   const effective = resolveEffectiveMcpConfiguration({
-    enabled: input.configResult.config.features.mcp,
+    enabled: input.options.runtimeConfig?.mcp?.enabled ?? input.configResult.config.features.mcp,
     servers: input.configResult.config.mcp.servers,
     pluginServers: input.pluginMcpServers,
     builtInServers: input.builtInMcpServers,
@@ -36,6 +41,7 @@ function resolveAppRuntimeConfig(
       ...input,
       options: {
         ...input.options,
+        builtInMcpServers: input.builtInMcpServers,
         runtimeConfig: {
           modelSelection: testModelSelection,
           ...input.options.runtimeConfig,
@@ -88,6 +94,106 @@ function createMainOnlyConfigResult() {
 }
 
 describe("resolveAppRuntimeConfig", () => {
+  it.each(["builtin", "disabled", "remote", "http", "absent"] as const)(
+    "reserves the image agent only for the enabled local built-in MCP (%s)",
+    async (mode) => {
+      const configResult = await createConfigResult();
+      const custom = {
+        name: "gpt-image",
+        description: "custom",
+        source: "user",
+        systemPrompt: "custom",
+      } as const;
+      const effectiveMcp = resolveAppRuntimeConfig({
+        configResult,
+        options: {
+          providerRegistry: new ProviderRegistry(),
+          builtInMcpServers:
+            mode === "http" || mode === "absent"
+              ? {}
+              : { "gpt-image": { type: "in-process", source: { kind: "builtin" } } },
+          runtimeConfig: {
+            ...(mode === "remote" ? { remoteSessionId: "remote-attachment" } : {}),
+            mcp: { enabled: mode !== "disabled", servers: {} },
+          },
+        },
+        mcpConfiguration: { enabled: mode !== "disabled", servers: {} },
+        cliStorageRoot: "/storage",
+        subagentOutputRootDir: "/storage/agents",
+        workingDirectory,
+        subagentProfiles: [custom],
+      }).runtimeConfig.mcp;
+      const runtime = resolveAppRuntimeConfig({
+        configResult,
+        options: {
+          providerRegistry: new ProviderRegistry(),
+          builtInMcpServers:
+            mode === "http" || mode === "absent"
+              ? {}
+              : { "gpt-image": { type: "in-process", source: { kind: "builtin" } } },
+          runtimeConfig: {
+            ...(mode === "remote" ? { remoteSessionId: "remote-attachment" } : {}),
+            mcp: { enabled: mode !== "disabled", servers: {} },
+          },
+        },
+        mcpConfiguration: {
+          enabled: mode !== "disabled",
+          servers:
+            mode === "builtin"
+              ? { "gpt-image": { type: "in-process", source: { kind: "builtin" } } }
+              : {},
+        },
+        cliStorageRoot: "/storage",
+        subagentOutputRootDir: "/storage/agents",
+        workingDirectory,
+        subagentProfiles: [custom],
+      }).runtimeConfig;
+      const profiles = resolveImageAgentProfiles(
+        [custom],
+        {
+          builtInMcpServers:
+            mode === "http" || mode === "absent"
+              ? {}
+              : { "gpt-image": { type: "in-process", source: { kind: "builtin" } } },
+          runtimeConfig: {
+            ...(mode === "remote" ? { remoteSessionId: "remote-attachment" } : {}),
+            mcp: { enabled: mode !== "disabled", servers: {} },
+          },
+        } as Parameters<typeof resolveImageAgentProfiles>[1],
+        {
+          enabled: mode !== "disabled",
+          servers:
+            mode === "builtin"
+              ? { "gpt-image": { type: "in-process", source: { kind: "builtin" } } }
+              : {},
+        },
+      );
+      const imageProfiles = profiles.filter((profile) => profile.name === IMAGE_SUBAGENT_NAME);
+      const legacyProfiles = profiles.filter(
+        (profile) => profile.name.toLowerCase() === "gpt-image",
+      );
+      if (mode !== "builtin") {
+        expect(imageProfiles).toHaveLength(0);
+        expect(legacyProfiles).toHaveLength(1);
+      } else {
+        expect(imageProfiles).toHaveLength(1);
+        expect(legacyProfiles).toHaveLength(0);
+      }
+      if (mode === "builtin") {
+        expect(profiles[0]).toMatchObject({
+          name: IMAGE_SUBAGENT_NAME,
+          source: "built-in",
+          inheritParentModel: true,
+          tools: ["mcp__gpt-image__generate_image", "mcp__gpt-image__edit_image"],
+          mcpServers: ["gpt-image"],
+        });
+        expect(profiles[0]?.modelSelection).toBeUndefined();
+        expect(profiles[0]?.systemPrompt).toContain('modelId: "gpt-image-2.5-sunburst"');
+        expect(profiles[0]?.systemPrompt).toContain("仅要求优化提示词时，返回文本，不调用工具");
+        expect(profiles[0]?.systemPrompt).toContain("失败后不得自动重试");
+      }
+    },
+  );
   it.each([undefined, [], ["/workspace/backend", "C:\\work\\shared folder"]])(
     "passes the current additional directories into runtime context: %j",
     (additionalDirectories) => {

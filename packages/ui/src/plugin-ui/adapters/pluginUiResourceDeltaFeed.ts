@@ -13,9 +13,15 @@ export function attachPluginUiResourceDeltaFeed(
   store: ConversationProjectionStore,
   scope: PluginUiSessionScope,
 ): () => void {
+  return attachPluginUiResourceDeltaFeedByKey(store, buildPluginUiSessionKey(scope));
+}
+
+function attachPluginUiResourceDeltaFeedByKey(
+  store: ConversationProjectionStore,
+  sessionKey: string,
+): () => void {
   let entry = feeds.get(store);
   if (!entry) {
-    const sessionKey = buildPluginUiSessionKey(scope);
     const off = store.onLiveDeltas((deltas) => {
       for (const delta of deltas) {
         if (
@@ -48,8 +54,8 @@ export function usePluginUiResourceDeltaFeed(
 ): void {
   const sessionKey = scope ? buildPluginUiSessionKey(scope) : null;
   useEffect(() => {
-    if (!store || !scope) return;
-    return attachPluginUiResourceDeltaFeed(store, scope);
     // scope 按会话键比较（SessionPane 每次渲染可能新建对象），不把对象本身放进依赖。
+    if (!store || sessionKey === null) return;
+    return attachPluginUiResourceDeltaFeedByKey(store, sessionKey);
   }, [store, sessionKey]);
 }

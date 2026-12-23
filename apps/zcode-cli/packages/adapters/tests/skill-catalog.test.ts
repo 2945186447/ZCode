@@ -101,6 +101,43 @@ async function installPlugin(name: string) {
   return plugin;
 }
 
+it("keeps live YZ skill roots, overrides and cache entries separate from standalone", async () => {
+  const data = join(fixture.root, "data");
+  const yzUser = join(data, ".yzcode", "skills");
+  const yzProject = join(fixture.workspace, ".yzcode", "skills");
+  const yzConfig = join(data, ".yzcode", "cli", "config.json");
+  const yzUserSkill = join(yzUser, "yz-user");
+  await Promise.all([
+    writeSkill(join(fixture.home, ".zcode", "skills", "z-user"), "z-user"),
+    writeSkill(join(fixture.workspace, ".zcode", "skills", "z-project"), "z-project"),
+    writeSkill(join(fixture.home, ".agents", "skills", "neutral"), "neutral"),
+    writeSkill(join(data, ".agents", "skills", "decoy"), "decoy"),
+    writeSkill(yzUserSkill, "yz-user"),
+    mkdir(yzProject, { recursive: true }),
+    writeJson(yzConfig, {}),
+  ]);
+  const registry = createSkillCatalogSourceRegistry();
+  try {
+    const options = { ...fixture.options, configPaths: [yzConfig], userConfigPath: yzConfig };
+    const standalone = await registry.acquire({ ...options, env: {} });
+    const yz = await registry.acquire({
+      ...options,
+      env: { ZCODE_PRODUCT_DATA_DIR: ".yzcode", ZCODE_DATA_BASE_DIR: data },
+    });
+    expect(names(standalone.getSnapshot())).toEqual(["neutral", "z-project", "z-user"]);
+    expect(names(yz.getSnapshot())).toEqual(["neutral", "yz-user"]);
+
+    await writeSkill(join(yzProject, "yz-project"), "yz-project");
+    await writeJson(yzConfig, { skills: { [join(yzUserSkill, "SKILL.md")]: { enable: false } } });
+    await vi.waitFor(() => expect(names(yz.getSnapshot())).toEqual(["neutral", "yz-project"]), {
+      timeout: 5000,
+    });
+    expect(names(standalone.getSnapshot())).toEqual(["neutral", "z-project", "z-user"]);
+  } finally {
+    registry.close();
+  }
+});
+
 it("follows plugin enablement from the configuration and installation commit points", async () => {
   const plugin = await installPlugin("example");
   await writeJson(fixture.userConfig, { plugins: { enabledPlugins: { "example@test": true } } });

@@ -1,5 +1,5 @@
 import { RotateCcw, Workflow } from "lucide-react";
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, type ReactNode } from "react";
 import { cn } from "@/components/lib/utils.js";
 import {
   RUN_STATUS_DOT,
@@ -91,8 +91,36 @@ export function ResumeWorkflowRunToolCallBlock(context: ToolCallBlockRenderConte
     );
   }
 
-  // —— 折叠态：ToolLayout + 状态点词 + 展开说明 ——
-  const runId = runDisplay?.runId;
+  // 实时投影可能晚于工具结果到达；折叠态的 Hook 由子组件持有，不改变外层 Hook 顺序。
+  return (
+    <ResumeWorkflowRunFallback
+      context={context}
+      kindLabel={kindLabel}
+      backgroundLabel={backgroundLabel}
+      hintLabel={hintLabel}
+      runId={runDisplay?.runId}
+      snapshotNotice={snapshotNotice}
+    />
+  );
+}
+
+function ResumeWorkflowRunFallback({
+  context,
+  kindLabel,
+  backgroundLabel,
+  hintLabel,
+  runId,
+  snapshotNotice,
+}: {
+  context: ToolCallBlockRenderContext;
+  kindLabel: string;
+  backgroundLabel: string;
+  hintLabel: string;
+  runId: string | undefined;
+  snapshotNotice: ReactNode;
+}) {
+  const { toolCall } = context.toolCallNode;
+  const hasRunDisplay = runId !== undefined;
 
   const primaryText = useMemo(
     () =>
@@ -108,7 +136,7 @@ export function ResumeWorkflowRunToolCallBlock(context: ToolCallBlockRenderConte
   // display 只在成功输出上构造，失败路径走 showFailureStatus + 文本面板。
   const statusLabel = useMemo(
     () =>
-      runDisplay === undefined ? undefined : (
+      hasRunDisplay === false ? undefined : (
         <span className="flex shrink-0 items-center gap-1.5">
           <span
             aria-hidden="true"
@@ -117,11 +145,11 @@ export function ResumeWorkflowRunToolCallBlock(context: ToolCallBlockRenderConte
           <span className={cn("text-ui-sm", RUN_STATUS_TEXT.running)}>{backgroundLabel}</span>
         </span>
       ),
-    [backgroundLabel, runDisplay],
+    [backgroundLabel, hasRunDisplay],
   );
 
   const renderContent = useCallback(() => {
-    if (runDisplay === undefined) {
+    if (hasRunDisplay === false) {
       // 无 display 的老会话 / 失败路径：formatModelContent 的文本投影也是有界信息，直接给
       // 面板，不做 JSON dump。
       const fallbackText =
@@ -142,11 +170,10 @@ export function ResumeWorkflowRunToolCallBlock(context: ToolCallBlockRenderConte
         {hintLabel}
       </p>
     );
-  }, [hintLabel, runDisplay, toolCall.output]);
+  }, [hintLabel, hasRunDisplay, toolCall.output]);
 
   const hasDetails =
-    runDisplay !== undefined ||
-    (typeof toolCall.output === "string" && toolCall.output.trim().length > 0);
+    hasRunDisplay || (typeof toolCall.output === "string" && toolCall.output.trim().length > 0);
 
   return (
     <>

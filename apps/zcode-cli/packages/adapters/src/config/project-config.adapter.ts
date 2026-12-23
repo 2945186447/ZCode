@@ -1,8 +1,9 @@
-import { basename, dirname, isAbsolute, resolve } from "node:path";
+import { isAbsolute, resolve } from "node:path";
 import type { McpServerConfig, RuntimeConfigPatch } from "@zcode/contracts";
 import {
   createWorkspaceHookSourceInput,
   discoverWorkspaceHookConfigPaths,
+  getProjectConfigBaseDir,
   workspaceHooksConfigSchema,
   type WorkspaceHookSourceInput,
 } from "@zcode/shared/workspace-hook-discovery";
@@ -122,10 +123,7 @@ export function summarizeProjectConfigs(files: ProjectConfigFile[]): ProjectConf
   };
 }
 
-export function getProjectConfigBaseDir(path: string): string {
-  const configDirectory = dirname(path);
-  return basename(configDirectory) === ".zcode" ? dirname(configDirectory) : configDirectory;
-}
+export { getProjectConfigBaseDir };
 
 export function normalizeProjectConfig(
   config: RuntimeConfigPatch,
@@ -163,10 +161,10 @@ export function normalizeProjectConfig(
   };
 }
 
-export function normalizeProjectMcpServer(
-  server: McpServerConfig,
+export function normalizeProjectMcpServer<T extends McpServerConfig>(
+  server: T,
   baseDir: string,
-): McpServerConfig {
+): T {
   if (server.type !== "stdio") return server;
 
   const cwd = server.cwd ?? CURRENT_DIRECTORY;

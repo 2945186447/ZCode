@@ -63,10 +63,7 @@ const targetPlatform = getTargetPlatform();
 const shouldPackageWindowsBrowserImportHelper =
   targetPlatform.os === "win32" && process.env.ZCODE_ENABLE_WINDOWS_BROWSER_IMPORT === "1";
 const builtinProviderConfig = await loadBuiltinProviderConfig();
-const desktopProductIdentity = resolveDesktopProductIdentity({
-  ...process.env,
-  ZCODE_ENV: builtinProviderConfig.environment,
-});
+const desktopProductIdentity = resolveDesktopProductIdentity();
 const nativeSearchReleasePlan = resolveNativeSearchReleasePlan({
   platform: targetPlatform.os,
   arch: targetPlatform.arch,
@@ -255,19 +252,10 @@ function assertPackagedCuaHelper(context) {
 const shouldEnableWindowsVsign =
   process.platform === "win32" && process.env.ZCODE_ENABLE_WINDOWS_SIGN === "1";
 const commandStdoutMaxBuffer = 64 * 1024 * 1024;
-// 产物后缀只标记后端环境（_TEST）；身份靠 productName 区分，生产后端的 Preview 包没有后缀。
 const desktopArtifactEnvSuffix = resolveDesktopArtifactSuffix(process.env);
 
-// Preview 是内部签名测试包。CI 明确打开 macOS 签名时若没有身份，必须在生成未签名包前失败，
-// 避免“产物存在”被误认为已经走完和生产版相同的签名链路。
-if (
-  desktopProductIdentity.flavor === "preview" &&
-  process.env.ZCODE_ENABLE_MAC_SIGN === "1" &&
-  !macSigningIdentity
-) {
-  throw new Error(
-    "ZCode Preview macOS packaging requires APPLE_SIGNING_IDENTITY or CSC_NAME when ZCODE_ENABLE_MAC_SIGN=1",
-  );
+if (targetPlatform.os === "darwin" && process.env.ZCODE_ENABLE_MAC_SIGN === "1" && !macSigningIdentity) {
+  throw new Error("YZCode macOS signing requires APPLE_SIGNING_IDENTITY or CSC_NAME");
 }
 
 const PACKAGING_PRUNE_PATTERNS = [
@@ -648,11 +636,9 @@ async function writeInstallerProcessHelperDefine(context, archName) {
 /** @type {import("electron-builder").Configuration} */
 export default {
   appId: desktopProductIdentity.appId,
-  // Build identity is set by the local YZ packaging script; preserve the upstream default for ordinary builds.
   extraMetadata: {
     version: buildMetadata.appVersion,
     zcodeProductFlavor: desktopProductIdentity.flavor,
-    yzProduct: desktopProductIdentity.appId === "com.yzcode.desktop",
     homepage: process.env.YZ_HOMEPAGE || "http://localhost",
     author: {
       name: "YZCode",
@@ -999,23 +985,11 @@ export default {
   // postinstall 会先优先复用 node-pty 自带的 Windows 预编译产物，其他平台再按需 electron-rebuild。
   // 打包阶段统一复用安装时准备好的原生文件，避免 electron-builder 再触发一轮不受控的本地编译。
   npmRebuild: false,
-  // OAuth deep link 协议注册（macOS 打包后需要 Info.plist 中声明 CFBundleURLTypes）
-  protocols:
-    desktopProductIdentity.appId === "com.yzcode.desktop"
-      ? []
-      : [
-          {
-            // 协议处理器的展示名之前使用小写 scheme，打包产物里的协议描述无法体现产品名。
-            // 展示名跟随安装包身份；scheme 仍保持 zcode，因此两个应用中最后注册者会成为默认 handler。
-            name: desktopProductIdentity.productName,
-            schemes: ["zcode"],
-          },
-        ],
   // 「用 ZCode 打开」：向系统登记输入框支持的附件类型（备选程序，不抢默认），
   // 文件交给主进程后放进当前会话输入框，见 docs/desktop/open-file-with-zcode.md。
   // NSIS 的 APP_ASSOCIATE 会写扩展名默认值。YZ 在自定义安装钩子中只注册备选程序。
   fileAssociations:
-    desktopProductIdentity.appId === "com.yzcode.desktop" && targetPlatform.os === "win32"
+    targetPlatform.os === "win32"
       ? []
       : buildAttachmentFileAssociations(desktopProductIdentity.productName),
   mac: {
@@ -1062,7 +1036,7 @@ export default {
     ],
   },
   win: {
-    ...(desktopProductIdentity.appId === "com.yzcode.desktop" ? { icon: "build/yz-icon.ico" } : {}),
+    icon: "build/yz-icon.ico",
     target: ["nsis"],
     artifactName: buildDesktopArtifactName("win"),
     verifyUpdateCodeSignature: true,

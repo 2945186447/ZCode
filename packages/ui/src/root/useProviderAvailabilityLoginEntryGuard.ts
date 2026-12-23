@@ -12,8 +12,6 @@ export interface ProviderAvailabilityLoginEntryGuardResult {
 
 export function useProviderAvailabilityLoginEntryGuard({
   enabled = true,
-  ruoyiOnly = false,
-  ruoyiLoginCompleted = false,
   user,
   isRestoringOAuthSession,
   providerFamilyDomain,
@@ -24,8 +22,6 @@ export function useProviderAvailabilityLoginEntryGuard({
   setLoginEntryOpen,
 }: {
   enabled?: boolean;
-  ruoyiOnly?: boolean;
-  ruoyiLoginCompleted?: boolean;
   user: UserInfo | null;
   isRestoringOAuthSession: boolean;
   providerFamilyDomain: string | null | undefined;
@@ -58,9 +54,7 @@ export function useProviderAvailabilityLoginEntryGuard({
         : modelSelectionView;
       const availability = resolveProviderAvailabilityState({ modelSelectionView: refreshedView });
       const { hasUsableProvider, providerCount } = availability;
-      const shouldOpenLoginEntry = ruoyiOnly
-        ? !ruoyiLoginCompleted && !hasUsableProvider
-        : !providerFamilyDomain || (!user && !hasUsableProvider);
+      const shouldOpenLoginEntry = !providerFamilyDomain || (!user && !hasUsableProvider);
 
       // 未登录且没有可用模型配置时必须引导用户连接账号或填写 API Key。
       // 启动检查、API Key 设置回流等入口统一走这里，避免各处复制判断后语义分叉。
@@ -82,8 +76,6 @@ export function useProviderAvailabilityLoginEntryGuard({
     },
     [
       enabled,
-      ruoyiOnly,
-      ruoyiLoginCompleted,
       modelSelectionView,
       providerFamilyDomain,
       refreshProviderState,

@@ -129,14 +129,7 @@ export function usePluginUiToolCallModel(
       resourceUri: presentation.resourceUri,
       title: toolCall.title ?? presentation.pluginId,
     });
-  }, [
-    onOpenSidePane,
-    presentation,
-    routedSurfaceKey,
-    toolCall.title,
-    toolCall.toolId,
-    toolSurfaceKey,
-  ]);
+  }, [onOpenSidePane, presentation, toolCall.title, toolCall.toolId]);
 
   const handleDisplayModeRequest = useCallback(
     (mode: McpAppsDisplayMode) => {
@@ -148,10 +141,8 @@ export function usePluginUiToolCallModel(
     },
     [onOpenSidePane, openInSidePane],
   );
-  const handleOpenExternal = useCallback(
-    (url: string) => context.onOpenBrowserUrl?.(url),
-    [context.onOpenBrowserUrl],
-  );
+  const { onOpenBrowserUrl } = context;
+  const handleOpenExternal = useCallback((url: string) => onOpenBrowserUrl?.(url), [onOpenBrowserUrl]);
 
   // MCP 的业务失败仍可能是 completed 且带 UI 元数据；只检查有结果会让错误行争抢同一页面并留下空白卡片。
   // 展示条件：失败/取消只留普通记录，不能建锚点或自动开侧栏；原始 tool-result 不改写。

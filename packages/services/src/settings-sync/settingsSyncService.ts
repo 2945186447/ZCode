@@ -24,6 +24,7 @@ import type {
 import { copyFile, cp, link, lstat, mkdir, readFile, readdir, rm, symlink } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
+import { getProductConfigDirectoryName, getWorkspaceConfigPath } from "@zcode/shared/workspace-hook-discovery";
 import { parse as parseYaml } from "yaml";
 import { parse as parseToml } from "smol-toml";
 import { CommandFileParser } from "../commands/commandFileParser.js";
@@ -429,7 +430,7 @@ function getUserZcodeCommandRoot(): string {
 }
 
 function getWorkspaceZcodePluginRoot(workspacePath: string): string {
-  return join(workspacePath, ".zcode", "plugins");
+  return join(workspacePath, getProductConfigDirectoryName(), "plugins");
 }
 
 function getUserZcodePluginRoot(): string {
@@ -441,7 +442,7 @@ function getUserZcodeCliConfigPath(): string {
 }
 
 function getWorkspaceZcodeConfigPath(workspacePath: string): string {
-  return join(workspacePath, ".zcode", "config.json");
+  return getWorkspaceConfigPath(workspacePath);
 }
 
 function getClaudeUserAgentsFileSourcePath(): string {

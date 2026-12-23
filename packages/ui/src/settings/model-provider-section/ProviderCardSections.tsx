@@ -6,10 +6,16 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from "react";
-import type {
-  ProviderSettingsFormProvider,
-  ProviderSettingsFormModel,
+import {
+  getProviderFormApiKey,
+  getProviderFormLabel,
+  type ProviderSettingsFormProvider,
+  type ProviderSettingsFormModel,
 } from "@/lib/providerSettingsFormTypes.js";
+import { isApiKeyAccess } from "@zcode/provider";
+import { ModelInputCapabilityBadge } from "@/components/ModelInputCapabilityBadge.js";
+import { shouldShowModelVisionBadge } from "@/lib/modelVisionBadge.js";
+import { formatModelContextWindowLabel } from "@/lib/tokenNumberFormat.js";
 import type { ModelConnectivityResult } from "@zcode/shared";
 import type { ProviderApiType } from "@zcode/provider";
 import {
@@ -65,6 +71,104 @@ export function shouldShowProviderApiFormat(
   _provider: Pick<ProviderSettingsFormProvider, "providerId">,
 ): boolean {
   return true;
+}
+
+export function ReadOnlyProviderCard({ provider }: { provider: ProviderSettingsFormProvider }) {
+  const { intl, locale } = useZCodeIntl();
+  const access = provider.config.access;
+  const fields = [
+    { label: "settings.modelProvider.baseUrl", value: provider.config.api?.baseUrl },
+    {
+      label: "settings.modelProvider.apiFormat",
+      value: resolveProviderConnectionApiFormatDisplayLabel(
+        intl,
+        provider.config.api?.type ?? "anthropic-messages",
+      ),
+    },
+    ...(isApiKeyAccess(access)
+      ? [
+          {
+            label: "settings.modelProvider.apiKey",
+            value: getProviderFormApiKey(provider) ? "••••••••" : "-",
+          },
+        ]
+      : []),
+  ];
+
+  return (
+    <div className="space-y-3" data-testid="model-provider-read-only-detail">
+      <div className="flex min-w-0 items-center gap-2" data-testid="model-provider-header">
+        <ProviderLogo logo={provider.config.logo} className="size-5" />
+        <div className="min-w-0 truncate text-ui-lg font-semibold text-foreground">
+          {getProviderFormLabel(provider)}
+        </div>
+      </div>
+      <dl className="space-y-3">
+        {fields.map(({ label, value }) => (
+          <div key={label}>
+            <dt className="mb-1 text-ui-base text-foreground-subtle">
+              {intl.formatMessage({ id: label })}
+            </dt>
+            <dd>
+              <Input
+                size="lg"
+                aria-label={intl.formatMessage({ id: label })}
+                value={value || "-"}
+                disabled
+              />
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <div>
+        <div className="mb-1 text-ui-base text-foreground-subtle">
+          {intl.formatMessage({ id: "settings.modelProvider.models" })}
+        </div>
+        {provider.models.length > 0 ? (
+          <ul className="divide-y divide-border overflow-hidden rounded-lg border border-input-border bg-input">
+            {provider.models.map((model, index) => {
+              const contextWindow = formatModelContextWindowLabel(
+                model.config.properties?.contextWindow ?? 0,
+                locale,
+              );
+              const contextWindowLabel = intl.formatMessage(
+                { id: "settings.modelProvider.contextWindowBadgeLabel" },
+                { value: contextWindow },
+              );
+              return (
+                <li key={model.modelId} className="flex min-w-0 items-center gap-2 px-3 py-2">
+                  <span
+                    data-testid={testId(TID_MODEL_PROVIDER_MODEL_INPUT, String(index))}
+                    className="min-w-0 truncate font-mono text-ui-base text-foreground"
+                  >
+                    {model.modelId}
+                  </span>
+                  <span
+                    aria-label={contextWindowLabel}
+                    title={contextWindowLabel}
+                    className="shrink-0 rounded-md border border-border bg-surface px-1.5 font-mono text-ui-sm text-foreground-subtle"
+                  >
+                    {contextWindow}
+                  </span>
+                  {shouldShowModelVisionBadge(
+                    model.modelId,
+                    model.config.properties?.inputFormat?.supportsImage,
+                    access,
+                  ) ? (
+                    <ModelInputCapabilityBadge />
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <div className="rounded-lg border border-dashed border-border px-3 py-2 text-ui-base text-foreground-subtle">
+            -
+          </div>
+        )}
+      </div>
+    </div>
+  );
 }
 
 export function ProviderCardHeader({
@@ -404,26 +508,26 @@ export function ProviderModelsSection({
     scopeKey: providerId,
     resolve: resolveAddModelConfig,
   });
-  const { draft: addDraft } = editor;
+  const { draft: addDraft, reset: resetAddDraft, cancel: cancelDraftResolution } = editor;
 
   const openAddDialog = useCallback(() => {
-    editor.reset(createEmptyModel());
+    resetAddDraft(createEmptyModel());
     setAddDraftErrorField(null);
     setAddCommitError(null);
     setAddDialogOpen(true);
-  }, [editor.reset]);
+  }, [resetAddDraft]);
 
   const updateAddDraft = (patch: Partial<ProviderModelDraftValues>) => {
     editor.change(patch);
     setAddDraftErrorField(null);
   };
 
-  const cancelAddDialog = () => {
+  const cancelAddDialog = useCallback(() => {
     setAddDialogOpen(false);
-    editor.reset(createEmptyModel());
+    resetAddDraft(createEmptyModel());
     setAddDraftErrorField(null);
-    editor.cancel();
-  };
+    cancelDraftResolution();
+  }, [cancelDraftResolution, resetAddDraft]);
 
   const handleAddDialogOpenChange = useCallback(
     (open: boolean) => {

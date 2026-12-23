@@ -632,14 +632,11 @@ function LegacyLoginPanel({ active, onComplete }: LoginPanelProps) {
               });
               if (result.ok) {
                 setPassword("");
-                if (!ruoyiOnly) {
-                  setRuoyiNotice({
-                    kind: "success",
-                    message: intl.formatMessage({ id: "login.ruoyi.saved" }),
-                  });
-                  return;
-                }
-                return onComplete("ruoyi", result.displayName);
+                setRuoyiNotice({
+                  kind: "success",
+                  message: intl.formatMessage({ id: "login.ruoyi.saved" }),
+                });
+                return;
               } else {
                 setRuoyiNotice({
                   kind: "error",

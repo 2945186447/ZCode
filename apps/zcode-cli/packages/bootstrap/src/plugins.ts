@@ -1,5 +1,6 @@
 import { rm } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve, sep, win32 } from "node:path";
+import { getProductConfigDirectoryName, getWorkspaceConfigPath } from "@zcode/shared/workspace-hook-discovery";
 import { isDeepStrictEqual } from "node:util";
 import {
   addSuppressedBuiltinInFileConfig,
@@ -1088,7 +1089,7 @@ async function configureZCodePluginLocked(options: ConfigureZCodePluginOptions):
     configPath: resolvePluginConfigPath(options, configResult, workingDirectory),
     options: normalizedOptions,
     plugin,
-    // workspace 配置固定写 <workingDirectory>/.zcode/config.json，它的 baseDir 就是 workingDirectory。
+    // 已有 workspace 写入目标以当前项目为基准，不继承父级文件的路径。
     scope:
       options.scope === "workspace"
         ? { kind: "workspace", root: workingDirectory }
@@ -1480,10 +1481,8 @@ function resolvePluginConfigPath(
     return configResult.sources.user.path;
   }
 
-  // Workspace Plugin 配置固定落在当前 `<workspace>/.zcode/config.json`。嵌套 workspace
-  // 可能同时发现仓库根与自身的配置，读取端 innermost 优先；写入端也必须锁定当前
-  // workspace，不能用 project discovery 的第一个 outermost 文件。
-  const workspaceConfigPath = join(workingDirectory, ".zcode", "config.json");
+  // 嵌套 workspace 可能发现仓库根的配置；写入只能使用当前项目的本产品配置。
+  const workspaceConfigPath = getWorkspaceConfigPath(workingDirectory);
   const projectConfigPaths = [
     ...(options.projectConfigPath ? [options.projectConfigPath] : []),
     ...configResult.sources.project.paths,
@@ -1504,10 +1503,10 @@ export function isWorkspacePluginConfigPath(
   if (platform === "win32") {
     return (
       win32.basename(path).toLowerCase() === "config.json" &&
-      win32.basename(win32.dirname(path)).toLowerCase() === ".zcode"
+      win32.basename(win32.dirname(path)).toLowerCase() === getProductConfigDirectoryName()
     );
   }
-  return basename(path) === "config.json" && basename(dirname(path)) === ".zcode";
+  return basename(path) === "config.json" && basename(dirname(path)) === getProductConfigDirectoryName();
 }
 
 export function resolveMarketplaceRefreshTargetIds(input: {

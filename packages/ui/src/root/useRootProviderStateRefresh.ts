@@ -20,9 +20,11 @@ export async function refreshRootProviderState(
   }
 }
 
-export function useRootProviderStateRefresh(services: IServiceAccessor) {
+export function useRootProviderStateRefresh({
+  providerSettingsService,
+}: RootProviderStateServices) {
   return useCallback(
-    () => refreshRootProviderState(services),
-    [services.providerSettingsService],
+    () => refreshRootProviderState({ providerSettingsService }),
+    [providerSettingsService],
   );
 }

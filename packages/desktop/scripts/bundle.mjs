@@ -44,7 +44,7 @@ const DEFAULT_TARGET_OS = "mac";
 const DEFAULT_TARGET_ARCH = "arm64";
 const desktopDistDir = process.env.ZCODE_DESKTOP_DIST_DIR || "dist";
 const desktopDistRoot = resolve(desktopRoot, desktopDistDir);
-const desktopProductIdentity = resolveDesktopProductIdentity(process.env);
+const desktopProductIdentity = resolveDesktopProductIdentity();
 
 const osAliasMap = new Map([
   ["mac", "mac"],

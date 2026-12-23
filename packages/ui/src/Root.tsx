@@ -17,7 +17,7 @@ import {
   RequestSecurityWorkspaceBridge,
   setRequestSecurityReporter,
 } from "@/request-security-edition/index.js";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LucideProvider, RefreshCw } from "lucide-react";
 import {
   APP_RUNTIME_PREFERENCES_CHANGED_BROADCAST_CHANNEL,
@@ -74,7 +74,7 @@ import { StoreProvider, useZCodeStore } from "@/store/StoreProvider.js";
 import { setMcpStorePlatform } from "@/store/mcpStore.js";
 import { useZCodeSessionStore } from "@/store/zcodeSessionStore.js";
 import { TabStoreProvider, useTabStore, useTabStoreApi } from "@/store/TabStoreProvider.js";
-import { isSettingsTab, isWorkspaceTab, type WorkspaceTabState } from "@/store/tabStore.js";
+import { isSettingsTab, isWorkspaceTab } from "@/store/tabStore.js";
 import { logger } from "@/logger.js";
 import { RootShell } from "@/root/RootShell.js";
 import { RootWorkspaceContent } from "@/root/RootWorkspaceContent.js";
@@ -290,17 +290,31 @@ function RootInner({
     "pending" | "ready" | "unavailable" | "host-outdated"
   >("pending");
   const [ruoyiRestoreAttempt, setRuoyiRestoreAttempt] = useState(0);
+  const ruoyiSessionEpoch = useRef(0);
+  const didRequestFallbackWorkspaceRef = useRef(false);
+  const [isCreatingFallbackWorkspace, setIsCreatingFallbackWorkspace] = useState(false);
   useEffect(() => {
     if (isDesktop !== true) return;
-    if (ruoyiLoginCompleted) {
+    const subscription = services.ruoyiAuthService.onDidInvalidateSession(() => {
+      // Host 已确认失效；不能再用先前的恢复结果放行工作区。
+      ruoyiSessionEpoch.current += 1;
+      // 默认工作区只能在当前会话内去重；旧请求可能还没返回，不能占用下次登录的初始化机会。
+      didRequestFallbackWorkspaceRef.current = false;
+      setIsCreatingFallbackWorkspace(false);
+      setRuoyiLoginCompleted(false);
       setRuoyiRestore("ready");
-      return;
-    }
+    });
+    return () => subscription.dispose();
+  }, [isDesktop, services.ruoyiAuthService, setRuoyiLoginCompleted]);
+  useEffect(() => {
+    if (isDesktop !== true) return;
+    const epoch = ruoyiSessionEpoch.current;
     let disposed = false;
+    setRuoyiLoginCompleted(false);
     setRuoyiRestore("pending");
     void services.ruoyiAuthService.restoreSession().then(
       (result) => {
-        if (disposed) return;
+        if (disposed || epoch !== ruoyiSessionEpoch.current) return;
         setRuoyiLoginCompleted(
           result.status === "authenticated",
           result.status === "authenticated" ? result.displayName : undefined,
@@ -308,7 +322,7 @@ function RootInner({
         setRuoyiRestore(result.status === "unavailable" ? "unavailable" : "ready");
       },
       (error: unknown) => {
-        if (disposed) return;
+        if (disposed || epoch !== ruoyiSessionEpoch.current) return;
         // 开发态 renderer 可热更新，仍运行的 Host 可能没有新 RPC 方法，重试网络无法解决。
         const message = error instanceof Error ? error.message : String(error);
         setRuoyiRestore(
@@ -319,13 +333,7 @@ function RootInner({
     return () => {
       disposed = true;
     };
-  }, [
-    isDesktop,
-    ruoyiLoginCompleted,
-    ruoyiRestoreAttempt,
-    services.ruoyiAuthService,
-    setRuoyiLoginCompleted,
-  ]);
+  }, [isDesktop, ruoyiRestoreAttempt, services.ruoyiAuthService, setRuoyiLoginCompleted]);
   const isRestoringOAuthSession = useZCodeStore((state) => state.isRestoringOAuthSession);
   useWebRemoteControlAuthSync(
     platform,
@@ -362,7 +370,11 @@ function RootInner({
   const loginEntryRequest = useZCodeStore((state) => state.loginEntryRequest);
   const clearLoginEntryRequest = useZCodeStore((state) => state.clearLoginEntryRequest);
   const markLoginEntryAttemptStatus = useZCodeStore((state) => state.markLoginEntryAttemptStatus);
-  const rootModelSelectionRead = useModelSelectionServiceView(services.modelSelectionService);
+  const canReadModels = isDesktop !== true || ruoyiLoginCompleted;
+  const rootModelSelectionRead = useModelSelectionServiceView(
+    services.modelSelectionService,
+    canReadModels,
+  );
   const rootModelSelectionView =
     rootModelSelectionRead.state.status === "ready" ? rootModelSelectionRead.state.view : null;
   const rootModelSelectionErrorNode =
@@ -388,7 +400,6 @@ function RootInner({
   const [directoryBrowserOpen, setDirectoryBrowserOpen] = useState(false);
   const [remoteConnectionInProgress, setRemoteConnectionInProgress] = useState(false);
   const [remoteConnectionRequestId, setRemoteConnectionRequestId] = useState<string | null>(null);
-  const [isCreatingFallbackWorkspace, setIsCreatingFallbackWorkspace] = useState(false);
   const { connectionLogs: remoteConnectionLogs, resetConnectionLogs: resetRemoteConnectionLogs } =
     useRemoteConnectionLogs(remoteConnectionRequestId);
   const [isBootstrappingInitialWorkspace, setIsBootstrappingInitialWorkspace] = useState(
@@ -396,7 +407,6 @@ function RootInner({
   );
   const acknowledgingReleaseNotesVersionRef = useRef<string | null>(null);
   const previousRemoteConnectionInProgressRef = useRef(false);
-  const didRequestFallbackWorkspaceRef = useRef(false);
   const rootInnerMountedRef = useRef(true);
   const [hasEnteredNativeThemeSyncSurface, setHasEnteredNativeThemeSyncSurface] = useState(false);
 
@@ -463,34 +473,32 @@ function RootInner({
     services.zcodeAgentService,
   ]);
 
+  const hasAppSettings = Boolean(appSettings);
+  const askUserQuestionAutoResolutionEnabled = appSettings?.askUserQuestionAutoResolutionEnabled;
+  const modelIoFullRetentionEnabled = appSettings?.modelIoFullRetentionEnabled;
+  const pluginAutoRecommendationEnabled = appSettings?.pluginAutoRecommendationEnabled;
   useEffect(() => {
-    if (!appSettings) {
-      return;
-    }
+    if (!hasAppSettings) return;
+    const runtimePreferences = {
+      askUserQuestionAutoResolutionEnabled: askUserQuestionAutoResolutionEnabled !== false,
+      modelIoFullRetentionEnabled: modelIoFullRetentionEnabled === true,
+      pluginAutoRecommendationEnabled: pluginAutoRecommendationEnabled === true,
+    };
     void services.zcodeAgentService
-      .syncAppRuntimePreferences({
-        askUserQuestionAutoResolutionEnabled:
-          appSettings.askUserQuestionAutoResolutionEnabled !== false,
-        modelIoFullRetentionEnabled: appSettings.modelIoFullRetentionEnabled === true,
-        pluginAutoRecommendationEnabled: appSettings.pluginAutoRecommendationEnabled === true,
-      })
+      .syncAppRuntimePreferences(runtimePreferences)
       .catch((error) => {
         logger.warn("[settings] 初始化运行时偏好失败", error);
       });
     void services.botsService
-      .syncAppRuntimePreferences({
-        askUserQuestionAutoResolutionEnabled:
-          appSettings.askUserQuestionAutoResolutionEnabled !== false,
-        modelIoFullRetentionEnabled: appSettings.modelIoFullRetentionEnabled === true,
-        pluginAutoRecommendationEnabled: appSettings.pluginAutoRecommendationEnabled === true,
-      })
+      .syncAppRuntimePreferences(runtimePreferences)
       .catch((error) => {
         logger.warn("[settings] 初始化 Bot 运行时偏好失败", error);
       });
   }, [
-    appSettings?.askUserQuestionAutoResolutionEnabled,
-    appSettings?.modelIoFullRetentionEnabled,
-    appSettings?.pluginAutoRecommendationEnabled,
+    hasAppSettings,
+    askUserQuestionAutoResolutionEnabled,
+    modelIoFullRetentionEnabled,
+    pluginAutoRecommendationEnabled,
     services.botsService,
     services.zcodeAgentService,
   ]);
@@ -606,13 +614,11 @@ function RootInner({
   const webRemoteControlFeatureEnabled = useWebRemoteControlFeatureEnabled();
   // Bugfix: WebRemoteControlDialog 只是可开关的展示入口，不能由它的本地 state 决定全局远控状态。
   // Root 直接轮询 main 进程状态，让远控会话 running/active 成为唯一真值来源。
-  const webRemoteControlStatus = useWebRemoteControlStatus({
+  useWebRemoteControlStatus({
     enabled: Boolean(webRemoteControlFeatureEnabled && isDesktop),
   });
-  const webRemoteControlSessionActive =
-    webRemoteControlStatus.status === "running" || webRemoteControlStatus.status === "active";
   const refreshProviderState = useRootProviderStateRefresh(services);
-  useRootProviderSettingsSnapshot(services);
+  useRootProviderSettingsSnapshot(services, canReadModels);
   useEffect(() => {
     if (isDesktop === true) {
       // 桌面 RuoYi 登录不以官方账号运行域迁移作为工作区恢复前提。
@@ -662,14 +668,11 @@ function RootInner({
   });
   const isWebRemoteControlRoot = Boolean(webRemoteControlWorkspaceSwitcher);
   const providerAvailabilityLoginEntryGuardEnabled =
-    shouldEnableProviderAvailabilityLoginEntryGuard({
-      isWebRemoteControlRoot,
-    });
+    isDesktop !== true &&
+    shouldEnableProviderAvailabilityLoginEntryGuard({ isWebRemoteControlRoot });
   const { startupCheckCompleted: providerAvailabilityStartupCheckCompleted } =
     useProviderAvailabilityLoginEntryGuard({
       enabled: providerAvailabilityLoginEntryGuardEnabled,
-      ruoyiOnly: isDesktop === true,
-      ruoyiLoginCompleted,
       user,
       isRestoringOAuthSession: isResolvingStartupAuthState || providerStartupSyncPending,
       providerFamilyDomain: appSettings?.providerFamilyDomain,
@@ -698,9 +701,14 @@ function RootInner({
     providerAvailabilityStartupCheckCompleted,
   });
   const isStartupProviderLoginEntryOpen = welcomeScreenOpenReason === "startup-provider-required";
+  // 可用模型不代表若依已认证；工作区恢复和渲染必须使用同一认证边界。
+  const requiresRuoyiLogin = isDesktop === true && !ruoyiLoginCompleted;
+  const showWelcomeScreen =
+    Boolean(welcomeScreenOpenReason) || (requiresRuoyiLogin && ruoyiRestore === "ready");
   // 首次安装时 provider 登录入口判定晚于 workspace 注入，ChatView 会先 mount 并触发草稿预热。
   // 这里把 provider 启动检查纳入 workspace 恢复门禁，避免未连接账号前启动 ZCode session。
   const canRestoreWorkspaceSession =
+    !requiresRuoyiLogin &&
     !isResolvingStartupAuthState &&
     !isResolvingProviderStartupState &&
     !isStartupProviderLoginEntryOpen;
@@ -797,7 +805,6 @@ function RootInner({
     updateAppSettings,
     setOAuthError,
     setUser,
-    setRuoyiLoginCompleted,
     onProviderFamilyDomainClearedAfterLogout: () => {
       setWelcomeScreenOpenReason("logout-provider-required");
     },
@@ -1062,7 +1069,7 @@ function RootInner({
   // Web 端继续使用该 gate 会在 workspace tab 注入前渲染空 RootShell，露出浏览器白底。
   const isStartupRenderBlocked = shouldShowRootStartupLoading({
     isDesktop,
-    welcomeScreenOpen: Boolean(welcomeScreenOpenReason),
+    welcomeScreenOpen: showWelcomeScreen,
     isResolvingStartupAuthState,
     isResolvingProviderStartupState,
     isRestoring,
@@ -1074,7 +1081,7 @@ function RootInner({
     if (
       !shouldReportLaunchToInput({
         isStartupRenderBlocked,
-        welcomeScreenOpen: Boolean(welcomeScreenOpenReason),
+        welcomeScreenOpen: showWelcomeScreen,
         alreadyReported: launchReportedRef.current,
       })
     ) {
@@ -1092,7 +1099,7 @@ function RootInner({
       inputReady: Date.now(), // T6
       sessionId: `launch-${timings.marks.createdAt}`,
     });
-  }, [isStartupRenderBlocked, welcomeScreenOpenReason]);
+  }, [isStartupRenderBlocked, showWelcomeScreen]);
 
   useRootPlatformEffects({
     clientMode: isWebRemoteControlRoot ? "web-remote-replayable" : "desktop-continuous",
@@ -1105,6 +1112,8 @@ function RootInner({
     // 再把目标 workspace 合并并激活。否则先 addTab 会被 restoreTabs 整体替换掉；
     // 直接禁用 restoreSession 又会让其他 workspace 全部消失。
     canBootstrapInitialWorkspace: canRestoreWorkspaceSession && hasCompletedInitialRestore,
+    workspaceAccessBlocked:
+      requiresRuoyiLogin || (isDesktop === true && isResolvingStartupAuthState),
     addTab,
     setIsBootstrappingInitialWorkspace,
     platform,
@@ -1208,9 +1217,7 @@ function RootInner({
   );
 
   const canEnterNativeThemeSyncSurface = Boolean(
-    !isStartupRenderBlocked &&
-    !welcomeScreenOpenReason &&
-    (workspaceShellPath || isSettingsTabActive),
+    !isStartupRenderBlocked && !showWelcomeScreen && (workspaceShellPath || isSettingsTabActive),
   );
 
   useEffect(() => {
@@ -1253,6 +1260,7 @@ function RootInner({
 
   useEffect(() => {
     if (
+      requiresRuoyiLogin ||
       shouldBlockRootRender({
         isResolvingStartupAuthState,
         isResolvingProviderStartupState,
@@ -1268,6 +1276,7 @@ function RootInner({
       return;
     }
 
+    const sessionEpoch = ruoyiSessionEpoch.current;
     didRequestFallbackWorkspaceRef.current = true;
     setIsCreatingFallbackWorkspace(true);
     // 以前 tab store 的默认空态会把 Root 带到打开工作区中间页。
@@ -1282,6 +1291,7 @@ function RootInner({
         // 启动兜底创建目录可能早于会话恢复发起、晚于恢复完成返回。
         // 返回后必须按 tab store 最新 active workspace 再判一次，避免迟到的默认项目抢走上次恢复的 tab。
         if (
+          sessionEpoch !== ruoyiSessionEpoch.current ||
           !shouldOpenFallbackWorkspaceAfterCreate({
             isMounted: rootInnerMountedRef.current,
             activeWorkspacePath: tabStoreApi.getState().activeWorkspacePath,
@@ -1292,14 +1302,14 @@ function RootInner({
         handleSelectConversationWorkspace(result.path);
       })
       .catch((error) => {
-        if (!rootInnerMountedRef.current) {
+        if (!rootInnerMountedRef.current || sessionEpoch !== ruoyiSessionEpoch.current) {
           return;
         }
         logger.error("[Root] 启动兜底创建默认 workspace 失败", { error });
         setWorkspaceActionError(error instanceof Error ? error.message : String(error));
       })
       .finally(() => {
-        if (rootInnerMountedRef.current) {
+        if (rootInnerMountedRef.current && sessionEpoch === ruoyiSessionEpoch.current) {
           setIsCreatingFallbackWorkspace(false);
         }
       });
@@ -1312,6 +1322,7 @@ function RootInner({
     isRestoring,
     isSettingsTabActive,
     isStartupProviderLoginEntryOpen,
+    requiresRuoyiLogin,
     services.fileService,
     setWorkspaceActionError,
     tabStoreApi,
@@ -1348,6 +1359,13 @@ function RootInner({
   }, []);
   const handleWelcomeScreenComplete = useCallback(
     async (reason: LoginCompleteReason, ruoyiDisplayName?: string) => {
+      if (isDesktop === true) {
+        if (reason !== "ruoyi") return;
+        setRuoyiLoginCompleted(true, ruoyiDisplayName);
+        setWelcomeScreenOpenReason(null);
+        // 认证放行后由启动流程先恢复历史，再按需创建默认工作区。
+        return;
+      }
       if (reason === "ruoyi") {
         setRuoyiLoginCompleted(true, ruoyiDisplayName);
       }
@@ -1384,6 +1402,7 @@ function RootInner({
     [
       allowOpenWorkspace,
       handleEnsureConversationWorkspace,
+      isDesktop,
       refreshAppSettings,
       setRuoyiLoginCompleted,
       welcomeScreenOpenReason,
@@ -1655,13 +1674,13 @@ function RootInner({
     );
   }
 
-  if (welcomeScreenOpenReason) {
+  if (showWelcomeScreen) {
     return (
       <RootShell>
-        {rootModelSelectionErrorNode}
-        {requestSecurityBridgeNode}
-        {remoteConnectionDialog}
-        {directoryBrowserDialog}
+        {!requiresRuoyiLogin && rootModelSelectionErrorNode}
+        {!requiresRuoyiLogin && requestSecurityBridgeNode}
+        {!requiresRuoyiLogin && remoteConnectionDialog}
+        {!requiresRuoyiLogin && directoryBrowserDialog}
         <WelcomeScreen ruoyiOnly={isDesktop === true} onComplete={handleWelcomeScreenComplete} />
       </RootShell>
     );

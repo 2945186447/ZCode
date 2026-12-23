@@ -80,6 +80,7 @@ export function createMcpConfigurationLoader(options: McpConfigurationLoaderOpti
       // guard 的声明规则不同，推断不到时放行，未信任工作区里的命令被执行。
       // 来源按声明它的文件标记：项目文件及其回退为 workspace，用户配置及其回退为 user。
       for (const [name, server] of Object.entries(configured ?? {})) {
+        if (server.type === "in-process") continue;
         servers[name] = user
           ? { ...server, source: { kind: "user" } }
           : { ...normalizeProjectMcpServer(server, base), source: { kind: "workspace" } };

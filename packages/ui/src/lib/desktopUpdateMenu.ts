@@ -1,14 +1,7 @@
-import {
-  ZCODE_PRODUCT_FLAVOR,
-  type ZCodeProductFlavor,
-  type UpdateStatePayload,
-} from "@zcode/shared";
+import type { UpdateStatePayload } from "@zcode/shared";
 
-// 更新入口跟随产品身份而不是后端环境：Preview 身份（含生产后端的 Preview）禁用更新器。
-export function shouldShowDesktopUpdateEntry(
-  flavor: ZCodeProductFlavor = ZCODE_PRODUCT_FLAVOR,
-): boolean {
-  return flavor === "production";
+export function shouldShowDesktopUpdateEntry(): boolean {
+  return false;
 }
 
 export function getUpdateMenuLabelId(state: UpdateStatePayload | null) {
@@ -27,9 +20,7 @@ export function getUpdateMenuLabelId(state: UpdateStatePayload | null) {
   }
 }
 
-export function getUpdateMenuLabelValues(
-  state: UpdateStatePayload | null,
-): Record<string, string> | undefined {
+export function getUpdateMenuLabelValues(state: UpdateStatePayload | null): Record<string, string> | undefined {
   switch (state?.kind) {
     case "update-available":
     case "update-downloaded":

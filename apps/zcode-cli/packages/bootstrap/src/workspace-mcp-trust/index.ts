@@ -33,7 +33,11 @@ const storeSchema = z
   .object({ schemaVersion: z.literal(1), records: z.array(recordSchema) })
   .strict();
 type TrustRecord = z.infer<typeof recordSchema>;
-type Declaration = { config: McpServerConfig; sourcePaths: string[]; declarationDigest: string };
+type Declaration = {
+  config: Exclude<McpServerConfig, { type: "in-process" }>;
+  sourcePaths: string[];
+  declarationDigest: string;
+};
 
 /** 同一 Host 的用户存储是唯一授权 owner；项目 storage.dir 不能选择信任文件。 */
 export function createWorkspaceMcpTrust(
@@ -71,7 +75,8 @@ export function createWorkspaceMcpTrust(
     }
     const declarations: Record<string, Declaration> = {};
     for (const [name, config] of Object.entries(result.config.mcp.servers)) {
-      if (result.sources.mcp.serverSources[name] !== "project") continue;
+      if (config.type === "in-process" || result.sources.mcp.serverSources[name] !== "project")
+        continue;
       const sourcePaths = result.sources.project.paths;
       declarations[name] = {
         config,
@@ -203,6 +208,7 @@ export function createWorkspaceMcpTrust(
 
 function executionConfig(config: McpServerConfig, workingDirectory: string): unknown {
   const { enabled: _enabled, source: _source, ...execution } = config;
+  if (config.type === "in-process") return execution;
   return config.type === "stdio"
     ? {
         ...execution,
@@ -232,7 +238,7 @@ function hash(value: unknown): string {
     )
     .digest("hex");
 }
-function displayConfig(config: McpServerConfig, workingDirectory: string): string {
+function displayConfig(config: Declaration["config"], workingDirectory: string): string {
   if (config.type === "stdio")
     return sanitizeHookDisplayText(
       JSON.stringify(

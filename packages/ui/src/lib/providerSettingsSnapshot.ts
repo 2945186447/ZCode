@@ -74,7 +74,12 @@ export function connectProviderSettingsSnapshot(
     reload: read,
     dispose() {
       subscription.dispose();
-      if (generation === connectionGeneration) activeReload = null;
+      if (generation !== connectionGeneration) return;
+      // 断开后旧请求可能仍在途，不能重新发布上一个登录态的快照。
+      connectionGeneration += 1;
+      activeReload = null;
+      snapshot = { status: "loading" };
+      publish();
     },
   };
 }

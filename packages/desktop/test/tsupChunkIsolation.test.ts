@@ -59,6 +59,12 @@ describe("desktop tsup chunk isolation", () => {
   });
   it("RuoYi 编译期地址仅接受 HTTP(S)", () => {
     expect(resolveYzRuoyiBaseUrl(undefined)).toBe("http://localhost:8080");
+    expect(resolveYzRuoyiBaseUrl(undefined, "http://example.com/prod-api/")).toBe(
+      "http://example.com/prod-api",
+    );
+    expect(
+      resolveYzRuoyiBaseUrl("https://override.example.com/api", "http://example.com/prod-api"),
+    ).toBe("https://override.example.com/api");
     expect(resolveYzRuoyiBaseUrl(" https://example.com/api/ ")).toBe("https://example.com/api");
     for (const url of [
       "file:///tmp/backend",

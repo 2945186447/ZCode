@@ -13,17 +13,17 @@ function quoteShell(value: string): string {
   return `'${value.replaceAll("'", "'\\''")}'`;
 }
 
-function stablePosixLauncher(bootstrap?: StableLauncherBootstrap): string {
+function stablePosixLauncher(layout: ServerLayout, bootstrap?: StableLauncherBootstrap): string {
   const fallback = bootstrap
     ? `exec ${quoteShell(bootstrap.command)} ${quoteShell(bootstrap.entry)} "$@"`
-    : "echo \"No current ZCode Server release\" >&2; exit 1";
+    : 'echo "No current ZCode Server release" >&2; exit 1';
   // Bug 原因：远端以 "$HOME/.zcode/server/bin/zcode" 调用本脚本，NAS 等环境的 $HOME 经过符号链接
   // （/var/services/homes -> /volume1/homes）。update 写 current.json 时 releaseDir 基于 realpath 后的
   // canonical root，这里原来用逻辑 cd/pwd 计算 ROOT，前缀不同使合法 release 被判越界。改用 cd -P/pwd -P，
   // 与写入方比较同一种物理路径；越界 releaseDir 仍然 fail-closed。
   return `#!/bin/sh
 ROOT=$(CDPATH= cd -P -- "$(dirname -- "$0")/.." && pwd -P)
-RELEASE_DIR=$(sed -n 's/.*"releaseDir"[[:space:]]*:[[:space:]]*"\\([^"\\]*\\)".*/\\1/p' "$ROOT/current.json")
+${layout.productDataDir === ".yzcode" ? 'export ZCODE_SERVER_ROOT="$ROOT"\n' : ""}RELEASE_DIR=$(sed -n 's/.*"releaseDir"[[:space:]]*:[[:space:]]*"\\([^"\\]*\\)".*/\\1/p' "$ROOT/current.json")
 if [ -n "$RELEASE_DIR" ]; then
   case "$RELEASE_DIR" in
     "$ROOT/releases"/*) ;;
@@ -69,7 +69,9 @@ export async function writeStableLauncher(
   const temporaryPath = `${launcherPath}.${process.pid}.${randomUUID()}.tmp`;
   await writeFile(
     temporaryPath,
-    platform === "win32" ? stableWindowsLauncher(bootstrap) : stablePosixLauncher(bootstrap),
+    platform === "win32"
+      ? stableWindowsLauncher(bootstrap)
+      : stablePosixLauncher(layout, bootstrap),
     platform === "win32" ? "utf8" : { encoding: "utf8", mode: 0o755 },
   );
   await rename(temporaryPath, launcherPath);

@@ -896,11 +896,13 @@ export const zcodeWorkspaceMcpTrustResultSchema = z
   })
   .strict();
 export type ZCodeWorkspaceMcpTrustResult = z.infer<typeof zcodeWorkspaceMcpTrustResultSchema>;
+export const RUOYI_IMAGE_MCP_NAME = "gpt-image";
+
 export const zcodeMcpServerStatusSnapshotSchema = z
   .object({
     status: zcodeMcpServerStatusKindSchema,
     workspaceTrust: workspaceMcpTrustReviewSchema.optional(),
-    transport: z.enum(["stdio", "http", "sse"]),
+    transport: z.enum(["stdio", "http", "sse", "in-process"]),
     toolCount: z.number().int().nonnegative(),
     updatedAt: nonEmptyString,
     error: z.string().optional(),
@@ -918,6 +920,24 @@ export const zcodeMcpServerStatusSnapshotSchema = z
   })
   .strict();
 export type ZCodeMcpServerStatusSnapshot = z.infer<typeof zcodeMcpServerStatusSnapshotSchema>;
+
+export const zcodeRuoyiGatewayImageRequestSchema = z.strictObject({
+  workspace: zcodeWorkspaceRefSchema,
+  sessionId: nonEmptyString,
+  prompt: z.string().trim().min(1).max(16_000),
+  modelId: z.string().trim().min(1).max(256).optional(),
+  size: z.enum(["auto", "1024x1024", "1536x1024", "1024x1536"]).optional(),
+  quality: z.enum(["auto", "low", "medium", "high"]).optional(),
+  style: z.enum(["vivid", "natural"]).optional(),
+  n: z.number().int().min(1).max(10).optional(),
+  response_format: z.enum(["url", "b64_json"]).optional(),
+  imagePath: z.string().trim().min(1).max(4096).optional(),
+});
+export type ZCodeRuoyiGatewayImageRequest = z.infer<typeof zcodeRuoyiGatewayImageRequestSchema>;
+export const zcodeRuoyiGatewayImageResultSchema = z.strictObject({
+  modelId: nonEmptyString,
+  outputPath: nonEmptyString,
+});
 
 export const zcodeMcpListModeSchema = z.enum(["connect", "status"]);
 export type ZCodeMcpListMode = z.infer<typeof zcodeMcpListModeSchema>;
@@ -4565,6 +4585,7 @@ export const zcodeProtocolMethods = {
   interactionRequestPermission: "interaction/requestPermission",
   interactionRequestUserInput: "interaction/requestUserInput",
   interactionRequestProviderRuntimeHeaders: "interaction/requestProviderRuntimeHeaders",
+  interactionRuoyiGatewayImage: "interaction/ruoyiGatewayImage",
   interactionRequestOfficialMcpAuthHeaders: "interaction/requestOfficialMcpAuthHeaders",
   interactionRequestCredentialCipher: "interaction/requestCredentialCipher",
   // browser-use 反向请求由 agent 发起，host 转给 main 中的 CDP executor。

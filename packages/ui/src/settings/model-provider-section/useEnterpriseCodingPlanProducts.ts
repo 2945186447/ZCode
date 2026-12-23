@@ -104,7 +104,10 @@ export function useEnterpriseCodingPlanProducts({
     "unscoped",
   );
   // 原因：鉴权布尔值不能区分两个账号或同账号重新登录，旧目录必须按完整身份隔离。
-  const scope = useMemo(() => ({}), [service, family, authenticated, authScope, staticOnly]);
+  const scope = useMemo(
+    () => ({ service, family, authenticated, authScope, staticOnly }),
+    [service, family, authenticated, authScope, staticOnly],
+  );
   const owner = useRef({ scope, enabled, mounted: true });
   owner.current = { scope, enabled, mounted: true };
   const codingPlanProviderId = getModelProviderFamilySpec(family).individualCodingPlanProviderId;
@@ -270,11 +273,6 @@ export function useEnterpriseCodingPlanProducts({
     };
   }, [refresh]);
 
-  return useMemo(
-    () => ({
-      ...state,
-      refresh,
-    }),
-    [refresh, state],
-  );
+  const { snapshot, loading, error } = state;
+  return useMemo(() => ({ snapshot, loading, error, refresh }), [snapshot, loading, error, refresh]);
 }

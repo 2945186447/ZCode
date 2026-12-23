@@ -222,7 +222,6 @@ export const ProjectSidebar = memo(function ProjectSidebar(props: ProjectSidebar
       openTaskFiles,
     ],
   );
-  const msg = (id: string) => intl.formatMessage({ id: `project.${id}` });
   const start = async (projectId?: string, hostId?: string, taskGroupId?: string | null) => {
     const activeTaskId = useZCodeSessionStore
       .getState()
@@ -248,7 +247,7 @@ export const ProjectSidebar = memo(function ProjectSidebar(props: ProjectSidebar
       ...(hostId ? { hostId } : {}),
     });
   };
-  const projects = preferences.sort(selectSortedProjects(tree));
+  const projects = preferences.sort(selectSortedProjects(tree.projects));
   const expandableProjects = projects.filter(
     (project) => availability.get(projectKey(project))?.online !== false,
   );
@@ -303,7 +302,7 @@ export const ProjectSidebar = memo(function ProjectSidebar(props: ProjectSidebar
   const upgrade = useCallback<
     NonNullable<Parameters<typeof WorkspaceSidebarFooter>[0]["onUpgradeClick"]>
   >(
-    (providerId, funnelContext) => openCodingPlanUpgrade({ providerId, funnelContext }),
+    (providerId, funnelContext) => openCodingPlanUpgrade?.({ providerId, funnelContext }),
     [openCodingPlanUpgrade],
   );
   const banner = useMemo(() => <SidebarBottomActivity />, []);
@@ -433,7 +432,7 @@ export const ProjectSidebar = memo(function ProjectSidebar(props: ProjectSidebar
                 onThemeChange={changeTheme}
                 onSettingsButtonClick={openSettings}
                 onUsageClick={openSettings}
-                onUpgradeClick={upgrade}
+                onUpgradeClick={openCodingPlanUpgrade ? upgrade : undefined}
                 onLogin={props.onLogin}
                 onLogout={props.onLogout}
                 user={props.user}

@@ -116,7 +116,8 @@ for (const width of [390, 512, 1200])
           assert.equal(layout.titleSize, 14);
           assert.equal(layout.descriptionSize, 12);
           assert.ok(layout.differentTextColors, "说明保留次级文字层级");
-          assert.ok(!(await dialog.textContent()).includes("esc"), "更新确认隐藏快捷键文字");
+          const updateLabels = await dialog.getByRole("button").allTextContents();
+          assert.ok(updateLabels.every((label) => !/\besc\b|⏎/u.test(label)));
           await page.screenshot({ path: join(artifacts, `${width}-${theme}-${locale}.png`) });
           await page.keyboard.press("Escape");
           await dialog.waitFor({ state: "hidden" });
@@ -132,6 +133,9 @@ for (const width of [390, 512, 1200])
             Promise.all(element.getAnimations().map((animation) => animation.finished)),
           );
           const original = await readLayout(dialog);
+          const buttons = dialog.locator('[data-slot="dialog-footer"] button');
+          assert.deepEqual(await buttons.allTextContents(), updateLabels);
+          assert.equal(await buttons.locator("svg").count(), 0);
           assert.equal(original.titleSize, 16, "默认确认标题不受影响");
           assert.equal(original.descriptionSize, 14, "默认说明不受影响");
           assert.ok(

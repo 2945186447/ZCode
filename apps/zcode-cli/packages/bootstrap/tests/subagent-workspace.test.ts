@@ -212,8 +212,26 @@ it("keeps legacy paths readable and unchanged across resume, old-writer updates 
     store.close();
     store = await createSqliteSessionStore({ dbPath });
     expect((await read(child)).sessions).toEqual([
-      expect.objectContaining({ directorySessionId: id, workspace }),
+      expect.objectContaining({
+        sessionId: child,
+        sessionKind: "subagent_child",
+        directorySessionId: id,
+        workspace,
+      }),
     ]);
+    const foreignPath = join(root, "other-workspace");
+    const foreign = await listSessions(
+      {
+        deps: { sessionStore: store },
+        sessionDirectorySourceEnabled: true,
+        sessions: new Map(),
+      } as ZCodeProtocolAgentServerContext,
+      {
+        workspace: { workspacePath: foreignPath, workspaceKey: foreignPath },
+        sessionIds: [child],
+      },
+    );
+    expect(foreign.sessions).toEqual([]);
     expect(await store.getSession(id)).toMatchObject({
       title: "edited after rollback",
       directory: legacyPath,

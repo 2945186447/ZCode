@@ -72,9 +72,7 @@ E2E_PROVIDER_REPLAY_FIXTURE_PATH=packages/desktop/test/e2e/fixtures/upstream/com
 
 ## Resources
 
-Development reads `build/yz-icon.ico` on Windows and `build/yz-512.png` on Linux. Both use the same YZ mark as `LoginPanelLogo` in `WelcomeScreen.tsx` (`build/yz-logo.svg`).
-
-Packaged builds use the same YZ ICO as `tray_icon.ico` on Windows and the YZ PNG as `icon.png` on Linux, resolved from `process.resourcesPath`. Verify the Windows notification-area icon visually at normal and high DPI; it must show YZ rather than the old Z mark.
+The tray uses the YZ PNG (`build/yz-512.png` in development, `icon.png` in packaged builds). On Windows the white YZ mark is centered and scaled to 78% of its original size; the dark rounded tile keeps its original size. Linux and non-tray icons are unchanged. Verify visually at normal and high DPI: the mark has visible padding on all sides and remains readable.
 
 ## Compatibility
 

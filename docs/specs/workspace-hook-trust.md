@@ -107,7 +107,11 @@ effectiveRunnable  本次上下文中是否实际允许执行
 <dir>/.zcode/config.json
 ```
 
-并按 root 到 cwd 的顺序合并；显式 `projectConfigPath`（目前主要由测试和少数构造链路透传）在 discovery files 之后追加，属于前向兼容能力，不作为 V1 UI 主路径。
+以上为独立 ZCode 的发现规则。宿主进程设置 `ZCODE_PRODUCT_DATA_DIR=.yzcode` 时，每层只自动发现 `<dir>/.yzcode/config.json`，即使该文件不存在也不回退到 `zcode.json` 或 `.zcode/config.json`。项目配置内容不能选择产品目录。两种模式均按 root 到 cwd 的顺序合并；显式 `projectConfigPath` 仍在发现列表之后追加并去重，不作为 Settings 默认写入目标。`.agents` 的既有兼容来源不变。
+
+配置路径由 shared discovery 统一解析：宿主产品 → Git 发现范围 → Runtime 启动/实时读取与 Settings 展示。Settings 新建、导入及已审核 Hook 的开关只写当前 workspace 的本产品原生配置；父级与显式来源保持只读。`.yzcode/config.json` 的来源元数据使用自己的文件类型，相对项目路径仍以 `.yzcode` 的父目录为基准；原有 Trust、原子写入与变更复核不变。
+
+验收：同一仓库根和子目录同时存在两个产品的配置与 `zcode.json`，验证启动、Settings 与实时监听只消费所选配置；YZCode 开关只改 `.yzcode/config.json`，独立 ZCode 的发现顺序与写入目标不变。删除 YZCode 配置后不回退到 ZCode 文件。
 
 **非 Git 目录的现有行为不同：** `getProjectConfigDirectories()` 最终只返回 `cwd`，不会把途中父目录加入发现范围。Snapshot builder 必须复用这一行为，不能自行实现“非 Git 也向父目录扫描”的另一套规则。
 

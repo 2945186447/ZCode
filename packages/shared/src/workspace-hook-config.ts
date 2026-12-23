@@ -18,7 +18,25 @@ export const WORKSPACE_HOOK_EVENT_NAMES = [
 ] as const;
 
 export type WorkspaceHookEventName = (typeof WORKSPACE_HOOK_EVENT_NAMES)[number];
-export type WorkspaceHookConfigFileKind = "zcode.json" | ".zcode/config.json" | "explicit";
+export type WorkspaceHookConfigFileKind =
+  | "zcode.json"
+  | ".zcode/config.json"
+  | ".yzcode/config.json"
+  | "explicit";
+
+export function getProductConfigDirectoryName(): ".zcode" | ".yzcode" {
+  return process.env.ZCODE_PRODUCT_DATA_DIR?.trim() === ".yzcode" ? ".yzcode" : ".zcode";
+}
+
+export function getWorkspaceConfigPath(workingDirectory: string): string {
+  return resolve(workingDirectory, getProductConfigDirectoryName(), "config.json");
+}
+
+export function getProjectConfigBaseDir(path: string): string {
+  const directory = dirname(path);
+  const name = process.platform === "win32" ? basename(directory).toLowerCase() : basename(directory);
+  return name === ".zcode" || name === ".yzcode" ? dirname(directory) : directory;
+}
 
 const positiveNumberSchema = z.number().finite().positive();
 
@@ -181,10 +199,12 @@ export function resolveWorkspaceHookConfiguredGates(input: {
  * （sync/async 共享同一份 flatMap，避免候选路径的生成规则出现分歧）。
  */
 function buildWorkspaceHookCandidatePaths(directories: readonly string[]): string[] {
-  return directories.flatMap((directory) => [
-    join(directory, "zcode.json"),
-    join(directory, ".zcode", "config.json"),
-  ]);
+  return directories.flatMap((directory) => {
+    const nativePath = getWorkspaceConfigPath(directory);
+    return getProductConfigDirectoryName() === ".yzcode"
+      ? [nativePath]
+      : [join(directory, "zcode.json"), nativePath];
+  });
 }
 
 /**
@@ -238,20 +258,17 @@ export function createWorkspaceHookSourceInput(input: {
 }): WorkspaceHookSourceInput {
   const canonicalPath = resolve(input.path);
   const explicitProjectConfig = input.explicitProjectConfig === true;
-  const configDirectory = dirname(canonicalPath);
   return {
     canonicalPath,
-    baseDir: basename(configDirectory) === ".zcode" ? dirname(configDirectory) : configDirectory,
+    baseDir: getProjectConfigBaseDir(canonicalPath),
     discoveryOrder: input.discoveryOrder,
     configFileKind: explicitProjectConfig
       ? "explicit"
       : basename(canonicalPath) === "zcode.json"
         ? "zcode.json"
-        : ".zcode/config.json",
+        : `${getProductConfigDirectoryName()}/config.json`,
     explicitProjectConfig,
-    editable:
-      !explicitProjectConfig &&
-      canonicalPath === resolve(input.workingDirectory, ".zcode", "config.json"),
+    editable: !explicitProjectConfig && canonicalPath === getWorkspaceConfigPath(input.workingDirectory),
     hooks: input.hooks,
   };
 }

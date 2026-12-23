@@ -1,15 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import {
-  resolveSubagentDefaultFlashSelection,
-  resolveSubagentSelection,
-  SUBAGENT_DEFAULT_FLASH_MODEL_ID,
-} from "../src/runtime/helpers/subagent-selection.js";
+import { resolveSubagentSelection } from "../src/runtime/helpers/subagent-selection.js";
 import { projectExecutionErrorPayload } from "../src/errors/error-payload.js";
 import { createErrorResult } from "../src/tool/executor/errors.js";
 import type { EffectiveModelSelectionResult } from "@zcode/shared/model-selection";
 import { modelContentForToolResult } from "../src/runtime/helpers/tool-result.js";
 
-describe("显式 Subagent 选择使用注入的公共解析", () => {
+describe("Subagent 模型选择", () => {
   const original = Object.freeze({
     providerId: "account:bigmodel-individual-coding-plan",
     modelId: "GLM-5.3",
@@ -92,14 +88,20 @@ describe("显式 Subagent 选择使用注入的公共解析", () => {
     ).toThrow();
   });
 
-  it("继承和已明确的内部 override 不重解析", () => {
+  it("没有显式选择时直接继承父模型和档位，不调用解析器", () => {
     const resolveSelection = vi.fn(() => ({ effectiveSelection: null }));
-    expect(
-      resolveSubagentSelection({ parentSelection: original, resolveSelection }).selection,
-    ).toEqual(original);
+    const inherited = resolveSubagentSelection({ parentSelection: original, resolveSelection });
+    expect(inherited).toEqual({ selection: original, hasConcreteModel: false });
+    expect(inherited.selection.options).not.toBe(original.options);
+    expect(resolveSelection).not.toHaveBeenCalled();
+  });
+
+  it("内部 override 优先于显式 profile 和父模型，不调用解析器", () => {
+    const resolveSelection = vi.fn(() => ({ effectiveSelection: null }));
     expect(
       resolveSubagentSelection({
         profileSelection: original,
+        parentSelection: original,
         overrideSelection: effective,
         resolveSelection,
       }).selection,
@@ -125,136 +127,5 @@ describe("显式 Subagent 选择使用注入的公共解析", () => {
         context: expect.objectContaining({ selectionIssue: "reasoning-level-not-supported" }),
       }),
     );
-  });
-});
-
-describe("内置默认模型规则的选择解析", () => {
-  const parent = {
-    providerId: "account:zai-team-coding-plan",
-    modelId: "GLM-5.4",
-    options: { reasoningLevel: "high" },
-  };
-  // 与生产解析器同一语义：缺档位默认回 reasoning-level-missing，调用方声明后才补档位。
-  const flashResolved = (
-    selection: { providerId: string; modelId: string; options?: { reasoningLevel?: string } },
-    options?: { completeMissingReasoningLevel?: boolean },
-  ) =>
-    selection.options?.reasoningLevel
-      ? { effectiveSelection: selection }
-      : options?.completeMissingReasoningLevel
-        ? { effectiveSelection: { ...selection, options: { reasoningLevel: "max" } } }
-        : { effectiveSelection: selection, selectionIssue: "reasoning-level-missing" as const };
-
-  it("命中规则：解析同 Provider 的 Flash，hasConcreteModel 为真，档位来自解析结果", () => {
-    const resolveSelection = vi.fn(flashResolved);
-    expect(
-      resolveSubagentSelection({
-        parentSelection: parent,
-        applyDefaultModelRule: true,
-        resolveSelection,
-      }),
-    ).toEqual({
-      hasConcreteModel: true,
-      selection: {
-        providerId: parent.providerId,
-        modelId: "GLM-5.3-Flash",
-        options: { reasoningLevel: "max" },
-      },
-    });
-    // Flash 是系统选的：请求不带档位，并声明由解析器补档位。
-    expect(resolveSelection).toHaveBeenCalledTimes(1);
-    expect(resolveSelection).toHaveBeenCalledWith(
-      { providerId: parent.providerId, modelId: "GLM-5.3-Flash" },
-      { completeMissingReasoningLevel: true },
-    );
-  });
-
-  it("没开规则（自定义/插件 profile 或跟随主模型）：不解析，继承父选择", () => {
-    const resolveSelection = vi.fn(flashResolved);
-    const result = resolveSubagentSelection({ parentSelection: parent, resolveSelection });
-    expect(result).toEqual({ hasConcreteModel: false, selection: parent });
-    expect(resolveSelection).not.toHaveBeenCalled();
-  });
-
-  it("未注入解析器：规则不生效，保持原继承", () => {
-    expect(
-      resolveSubagentSelection({ parentSelection: parent, applyDefaultModelRule: true }),
-    ).toEqual({ hasConcreteModel: false, selection: parent });
-  });
-
-  it("解析有 selectionIssue 或无结果：退回继承，不抛错", () => {
-    for (const result of [
-      { effectiveSelection: null, selectionIssue: "model-not-found" as const },
-      { effectiveSelection: parent, selectionIssue: "model-not-found" as const },
-      { effectiveSelection: null },
-    ]) {
-      expect(
-        resolveSubagentSelection({
-          parentSelection: parent,
-          applyDefaultModelRule: true,
-          resolveSelection: () => result,
-        }),
-      ).toEqual({ hasConcreteModel: false, selection: parent });
-    }
-  });
-
-  it("显式 profile 选择与内部 override 优先于规则", () => {
-    const explicit = {
-      providerId: parent.providerId,
-      modelId: "GLM-5.1",
-      options: { reasoningLevel: "high" },
-    };
-    const resolveSelection = vi.fn(flashResolved);
-    expect(
-      resolveSubagentSelection({
-        profileSelection: explicit,
-        parentSelection: parent,
-        applyDefaultModelRule: true,
-        resolveSelection,
-      }).selection.modelId,
-    ).toBe("GLM-5.1");
-    expect(resolveSelection).toHaveBeenCalledTimes(1);
-    expect(
-      resolveSubagentSelection({
-        overrideSelection: explicit,
-        parentSelection: parent,
-        applyDefaultModelRule: true,
-        resolveSelection,
-      }).selection,
-    ).toEqual(explicit);
-    expect(resolveSelection).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe("内置子智能体默认 Flash 规则的触发条件", () => {
-  it.each([
-    "account:zai-individual-coding-plan",
-    "account:zai-team-coding-plan",
-    "account:bigmodel-individual-coding-plan",
-    "account:bigmodel-team-coding-plan",
-  ])("%s 下 GLM-5.4 / GLM-5.3（大小写不敏感）落到同 Provider 的 Flash", (providerId) => {
-    for (const modelId of ["GLM-5.4", "GLM-5.3", "glm-5.4", "glm-5.3"]) {
-      expect(resolveSubagentDefaultFlashSelection({ providerId, modelId })).toEqual({
-        providerId,
-        modelId: SUBAGENT_DEFAULT_FLASH_MODEL_ID,
-      });
-    }
-  });
-
-  it.each([
-    ["Start Plan", { providerId: "account:zai-start-plan", modelId: "GLM-5.4" }],
-    ["三方 API", { providerId: "personal:openrouter", modelId: "GLM-5.4" }],
-    ["其他模型", { providerId: "account:zai-individual-coding-plan", modelId: "GLM-4.7" }],
-    [
-      "父模型已是 Flash",
-      { providerId: "account:zai-individual-coding-plan", modelId: "GLM-5.3-Flash" },
-    ],
-  ])("%s 不触发规则", (_label, parent) => {
-    expect(resolveSubagentDefaultFlashSelection(parent)).toBeUndefined();
-  });
-
-  it("没有父模型时不触发规则", () => {
-    expect(resolveSubagentDefaultFlashSelection(null)).toBeUndefined();
-    expect(resolveSubagentDefaultFlashSelection(undefined)).toBeUndefined();
   });
 });

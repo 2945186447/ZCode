@@ -52,3 +52,26 @@
 - 复扫发现的**未完全收口但有明确边界**：桌面 Main 仍有自动更新/帮助/桌面上下文配置读取 `zcodejwttoken` 的兼容入口；OAuth service 本体仍注册供 Host 401/共享接口使用；Coding Plan webview 的 native/preload/window chrome 文件仍存在，但组件已桌面打开即关闭，旧入口 reachability 尚未跑 Electron 验证。它们不应在无运行时证据下直接删除。
 - 低风险剩余：E2E/fixture/WDIO 中大量 OAuth key 仅为测试数据，不作为生产遗漏；Web OAuth 源码是预期保留路径。
 - 建议的最终验收：启动一次打包或 dev Electron，验证 RuoYi 登录/恢复/退出、普通 Personal/API Key 模型请求、Settings/Provider、远程 workspace、通用 MCP；同时抓取请求确认桌面不出现 OAuth profile/CLI、marketing、ASR、highspeed、quota/entitlement/reset、official MCP credential、feedback、client scenes 请求。force-update/公开 ClientConfig 等兼容请求需单独记录并确认不返回官方权益字段。
+
+## 2026-12-22 桌面若依认证守卫续接
+- Root 在 Host 确认认证并完成配置同步前不恢复工作区；失效事件使迟到的恢复投影失效。认证或配置请求暂时失败时不按 401 处理。
+- 按若依保留命名空间原子更新或清理 Provider、模型和默认选中项，保留同名手动配置。补充手动模型已可用时刷新仍需登录的候选 E2E。
+- 最终 `pnpm typecheck`、`pnpm lint`（0 错误、522 告警）、`pnpm architecture:check --changed`（0 违规）通过。按要求未启动项目，未执行 Electron E2E。
+
+## 2026-12-22 YZCode 桌面账号剥离续接
+- 在现有工作区改动上收口：YZ 桌面本机 Host 不注册旧 OAuth RPC；Main 拒绝旧登录及购买回跳；购买 WebView 在挂载前按品牌禁用。远端 workspace 的 RPC 合同与非 YZ 路径不改。
+- 恢复 `IServiceAccessor.credentialService` 类型声明：若依首轮接入误用 `ruoyiAuthService` 替换了它，但实际凭据服务一直在 Host 发布，远端 workspace 仍需要它。Web 首页未连接 workspace 时采用现有不支持服务适配器，不增加认证路径。
+- 新增候选 E2E 断言 YZ Main 未监听旧登录 IPC；未启动或重启 Electron，未做真实账号验收。桌面产品身份工程测试 11 项通过。架构检查 0 违规，Lint 0 错误（524 条已有告警）；全仓 typecheck 退出 2，剩余为既有 UI 类型问题和桌面 `app-control-navigation` 缺生成声明，已不再报告通用凭据、Web 若依适配或购买组件的错误。
+
+## 2026-12-22 登录守卫：默认工作区跨会话竞态
+- 源码确认：Host 失效通知递增 Root 的会话代数，旧默认工作区请求不能打开窗口，但窗口级的一次性标记未重置，旧请求的失败和结束回调也仍可更新界面。
+- Root 在收到 Host 失效通知时重置默认工作区初始化标记及等待状态；旧代数的成功、失败、结束均不再改动界面。未改 Host、Web 或远控协议。
+- 已补候选 Electron 回归：挂起首次默认工作区请求，经真实 Host logout 事件回到登录页，合成重登后发起第二次初始化；旧请求先返回时仍显示等待，只有第二次返回才显示工作区。按既有约定未启动 Electron，回归未运行。
+- 本轮 `pnpm typecheck`、`pnpm lint`（0 错误、522 条与基线一致的告警，无本次涉及 Hook 新告警）、`pnpm architecture:check --changed`（0 违规）、`git diff --check` 均通过。
+
+## 2026-12-22 用户报告 `pnpm dev:desktop` 编译失败
+- 用户确认旧进程退出、重新执行 `pnpm dev:desktop` 后仍失败；证据定位到 `cold-event-merge.ts` 冷恢复 Hook 分支引用 `durableTurnIds`，该作用域实际变量名是 `durableTranscriptTurnIds`。
+- 修复该未定义引用；同时保留并收紧模型恢复回归：只保留最后一个未持久 turn 的选模事实，及持久轮次终态后未被后续未完成 turn 覆盖的当前选模；已持久完成历史由 transcript 重建，避免旧 memory `ModelSelected` 覆盖历史或当前选择。
+- 新增 CLI 回归覆盖历史轮旧选择被抑制、末轮后新选择保留。
+- 最终验证：`@zcode/bootstrap` typecheck 通过；`cold-event-merge.test.ts` 26/26；格式检查通过；定向 Oxlint 退出 0，有 1 条测试文件既有 `no-unsafe-optional-chaining` warning（`cold-event-merge.test.ts:588`）。`pnpm dev:desktop` 未由我重跑（不启动项目）；用户已报告它仍无法打开窗口，需用户自行重试编译入口确认。
+- 仍未验证桌面 Electron E2E 和真实同账号重新登录；广泛冷恢复组合曾有 Windows SQLite 锁/超时失败，另需独立处理。

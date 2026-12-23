@@ -524,6 +524,10 @@ describe("动态工作流 · 恢复停下的 run", () => {
         digestFor(runId),
       ),
     ).toBe(true);
+    await compact.click();
+    await $(
+      `[data-testid="workflow-workspace-pane"][data-workflow-run-id="${runId}"]`,
+    ).waitForDisplayed({ timeout: 30_000 });
     // 发起轮的卡还在原处（时间线是虚拟列表，滚上去才挂载），同样回到运行中。
     await scrollV4TimelineToTop();
     await browser.waitUntil(

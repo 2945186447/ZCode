@@ -436,7 +436,6 @@ export function CodingPlanStatusPanel({
   const inlineDisconnectVisible = canDisconnectProvider && !isPurchased;
   const planTitle = resolveCodingPlanStatusCardTitle({
     isPurchased,
-    isUnavailable,
     isStartPlanProvider,
     inactivePlanTitle,
     rawPlanLevel,
@@ -904,7 +903,6 @@ export function hasStartPlanEntitlementQuota(
 
 export function resolveCodingPlanStatusCardTitle({
   isPurchased,
-  isUnavailable = false,
   isStartPlanProvider,
   inactivePlanTitle,
   rawPlanLevel,
@@ -913,7 +911,6 @@ export function resolveCodingPlanStatusCardTitle({
   codingPlanTitle,
 }: {
   isPurchased: boolean;
-  isUnavailable?: boolean;
   isStartPlanProvider: boolean;
   inactivePlanTitle?: string | null;
   rawPlanLevel: string;

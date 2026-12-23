@@ -1,6 +1,7 @@
 import {
   Client,
   ClientCredentialsProvider,
+  type Transport,
   computeScopeUnion,
   ProtocolError,
   SdkError,
@@ -141,6 +142,7 @@ const MAX_TRACKED_SERVER_REQUEST_IDS = 64;
 
 export interface CreateMcpAdapterOptions {
   clientName?: string;
+  createInProcessTransport?: (serverName: string) => Promise<Transport>;
   clientVersion?: string;
   connectionContext?: McpConnectionContext;
   env?: NodeJS.ProcessEnv;
@@ -181,7 +183,7 @@ export interface CreateMcpAdapterOptions {
 }
 
 type McpClient = Client;
-type McpTransport = StdioClientTransport | StreamableHTTPClientTransport | SSEClientTransport;
+type McpTransport = Transport;
 type AuthorizationCodeOAuthConfig = Extract<McpOAuthConfig, { type: "authorization_code" }>;
 
 /**
@@ -316,6 +318,7 @@ class NodeMcpAdapter implements McpPort {
   private readonly mcpOAuth?: McpOAuthRuntimeOptions;
   private readonly network?: NetworkEgressEnvPolicy;
   private readonly nodeFallback?: McpNodeFallbackProvider;
+  private readonly createInProcessTransport?: CreateMcpAdapterOptions["createInProcessTransport"];
   private readonly officialMcpAuth?: CreateMcpAdapterOptions["officialMcpAuth"];
   private readonly telemetry?: McpTelemetryTracker;
   private readonly connectionGenerations = new Map<string, number>();
@@ -403,6 +406,7 @@ class NodeMcpAdapter implements McpPort {
     this.mcpOAuth = options.mcpOAuth;
     this.network = options.network;
     this.nodeFallback = options.nodeFallback;
+    this.createInProcessTransport = options.createInProcessTransport;
     this.officialMcpAuth = options.officialMcpAuth;
     this.telemetry = options.telemetry;
     this.workingDirectory = options.workingDirectory;
@@ -1805,7 +1809,7 @@ class NodeMcpAdapter implements McpPort {
     } = input;
     const signal = abortController.signal;
     const startedAt = Date.now();
-    if (input.oauthTrigger && config.type !== "stdio") {
+    if (input.oauthTrigger && (config.type === "http" || config.type === "sse")) {
       const oauthConfig = resolveAuthorizationCodeOAuthConfig(config);
       if (oauthConfig)
         return this.authorizeThenConnect(input, config, oauthConfig, input.oauthTrigger, startedAt);
@@ -2031,7 +2035,11 @@ class NodeMcpAdapter implements McpPort {
           transport,
         });
       }
-      if (trigger && authorizationCodeOAuthConfig && config.type !== "stdio") {
+      if (
+        trigger &&
+        authorizationCodeOAuthConfig &&
+        (config.type === "http" || config.type === "sse")
+      ) {
         // negotiation 失败时 SDK 已关闭 transport，不可复用；Phase 2 也不需要 transport。
         await this.closeClientAndTransport(name, client, transport);
         const outcome = await this.runInteractiveOAuthAuthorization({
@@ -2317,6 +2325,12 @@ class NodeMcpAdapter implements McpPort {
     signal?: AbortSignal,
     nodeFallback?: McpNodeFallback,
   ): Promise<{ transport: McpTransport }> {
+    if (config.type === "in-process") {
+      if (config.source.kind !== "builtin" || !this.createInProcessTransport) {
+        throw new Error(`Built-in MCP is not available: ${serverName}`);
+      }
+      return { transport: await this.createInProcessTransport(serverName) };
+    }
     if (config.type === "stdio") {
       return {
         transport: new ProcessTreeStdioClientTransport({
@@ -2449,7 +2463,7 @@ class NodeMcpAdapter implements McpPort {
     serverName: string,
     config: McpServerConfig,
   ): AuthProvider | OAuthClientProvider | undefined {
-    if (config.type === "stdio") return undefined;
+    if (config.type !== "http" && config.type !== "sse") return undefined;
     // 官方鉴权与 OAuth 互斥：官方 MCP 的失败只能由 ZCode 登录/套餐解决，
     // 交出任何 authProvider 都会让 401 误转成 MCP 授权流程。
     if (isOfficialAuthConfig(config)) return undefined;
@@ -2487,7 +2501,7 @@ class NodeMcpAdapter implements McpPort {
     generation: number,
     oauthAuthorizationTimeoutMs?: number,
   ): McpOAuthRuntimeOptions | undefined {
-    if (config.type === "stdio") return this.mcpOAuth;
+    if (config.type === "stdio" || config.type === "in-process") return this.mcpOAuth;
     return {
       ...this.mcpOAuth,
       authorizationTimeoutMs: oauthAuthorizationTimeoutMs ?? this.mcpOAuth?.authorizationTimeoutMs,
@@ -2873,7 +2887,7 @@ function createOAuthAuthorizationStatus(
 function resolveAuthorizationCodeOAuthConfig(
   config: McpServerConfig,
 ): AuthorizationCodeOAuthConfig | undefined {
-  if (config.type === "stdio") return undefined;
+  if (config.type !== "http" && config.type !== "sse") return undefined;
   // 官方鉴权与 MCP OAuth 互斥。必须位于所有既有分支之前：
   // 官方 MCP 既不写 oauth 字段、又禁止静态 authorization 头，若不在此短路就会落进
   // 下面的 authorization_code 兜底，导致 401 时弹出 MCP 授权 UI —— 而官方鉴权失败

@@ -669,6 +669,8 @@ export function createHomeOnlyWebRemoteControlServices(): RootServices {
     credentialService: createEmptyHomeOnlyService<RootServices["credentialService"]>({
       load: async () => null,
     }),
+    ruoyiAuthService:
+      createUnsupportedHomeOnlyService<RootServices["ruoyiAuthService"]>("ruoyiAuthService"),
     broadcastService: createEmptyHomeOnlyService<RootServices["broadcastService"]>({
       send: async () => {},
     }),

@@ -56,6 +56,7 @@ export interface ZCodeProtocolAgentDependencies {
   env?: NodeJS.ProcessEnv;
   loggerFactory?: LoggerFactory;
   mcpPort?: McpPort;
+  builtInMcpServers?: ZCodeAppOptions["builtInMcpServers"];
   /** 资源管理器：`process/childProcesses` 读取 MCP 子进程 pid 与插件归属 */
   mcpTelemetry?: Pick<McpTelemetryTracker, "listProcesses">;
   platform?: NodeJS.Platform | string;

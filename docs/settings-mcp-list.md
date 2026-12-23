@@ -14,6 +14,20 @@ MCP server rows present ownership scope as compact metadata beside the server na
 - Item descriptions use `text-ui-sm text-foreground-subtle` as secondary copy.
 - Tool-count metadata uses `text-ui-sm` in both configured and plugin-provided MCP rows.
 
+### 同一项目内的产品配置
+
+本机 Settings 的原生 Workspace MCP 与 Agent 启动/实时配置使用同一个产品目录。在 `ZCODE_PRODUCT_DATA_DIR=.yzcode` 下，新增、导入、启停与删除以当前 workspace 的 `.yzcode/config.json` 为原生目标；不把 `.zcode/config.json` 或 `zcode.json` 当作隐式来源。独立 ZCode 保留 `.zcode/config.json` 与既有项目发现规则。原生配置没有 MCP 声明时，仍保留 `.agents/mcp.json` 的既有兼容行为。
+
+验收：两个产品配置同时存在时，分别读取各自 MCP 条目，修改后另一产品文件字节不变；移除 YZCode 原生 MCP 后只能使用既有 `.agents/mcp.json` 兼容来源，不能回退到 ZCode 文件。
+
+### 生图服务
+
+`gpt-image` 使用应用内已有的 OpenAI 标志，保留右下角 MCP 状态点和现有卡片尺寸；深浅主题均保持标志清晰可辨。
+
+桌面本机目标的 MCP 列表在插件分组之后展示独立「生图服务」分组，固定显示只读的 `gpt-image` 条目，不依赖产品品牌或 `mcp/list` 是否返回快照。现有当前目标 `mcp/list` 快照只决定连接状态；无快照或同名自配 HTTP/stdio 时显示状态未知。远端目标和手机远控不展示。按分组名或服务名搜索可找到该行。即使没有自配或插件 MCP，也查询状态。绿色只代表进程内 MCP 握手成功，不代表账号已分配生图模型，也不会发起生图请求。
+
+验收：本机列表独立显示一行 `gpt-image`；搜索 `gpt-image` 或「生图服务」仍可见，搜索无关词或切换到远端则不显示；同名自配 HTTP/stdio 不能被当作内置生图服务。CLI 回归使用空的显式配置，确认握手与工具数量，并确认未启用时没有该内置条目。
+
 Plugin-provided MCP rows show plugin ownership beside the MCP server name.
 
 - Plugin ownership由所在分组标题表达，行内不重复显示 Plugin badge 或 marketplace。

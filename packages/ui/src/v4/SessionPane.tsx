@@ -25,6 +25,7 @@ import { useIsOfficeMode } from "@/hooks/useInterfaceMode.js";
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useId,
   useLayoutEffect,
   useMemo,
@@ -958,7 +959,7 @@ export function SessionPane({
     () =>
       sessionId
         ? getConversationShareSelectedProductTurnIds(
-            useConversationShareSelectionStore.getState(),
+            { drafts: shareDraft ? { [sessionId]: shareDraft } : {} },
             sessionId,
           )
         : [],
@@ -969,7 +970,7 @@ export function SessionPane({
     () =>
       sessionId
         ? getConversationShareSelectedProductTurnIds(
-            useConversationShareSelectionStore.getState(),
+            { drafts: shareDraft ? { [sessionId]: shareDraft } : {} },
             sessionId,
             "pending",
           )
@@ -1260,9 +1261,15 @@ export function SessionPane({
       }
     }
   }, [conversationTelemetry, snapshot]);
-  const fileChangesRequestCache = useMemo(
-    () => new Map<string, Promise<V4ConversationFileChangesResult>>(),
-    [fileChanges, sessionId, snapshot?.logEpoch],
+  const fileChangesLogEpoch = snapshot?.logEpoch;
+  const { cache: fileChangesRequestCache } = useMemo(
+    () => ({
+      fileChanges,
+      sessionId,
+      logEpoch: fileChangesLogEpoch,
+      cache: new Map<string, Promise<V4ConversationFileChangesResult>>(),
+    }),
+    [fileChanges, sessionId, fileChangesLogEpoch],
   );
   const [dismissedErrorKeys, setDismissedErrorKeys] = useState<readonly string[]>([]);
   const [sendSubmissionError, setSendSubmissionError] = useState<ZCodeUiError | null>(null);
@@ -1315,13 +1322,13 @@ export function SessionPane({
             setHighspeedOwner({ key: null, generation: current });
         });
     };
-    const subscription = oauthService.onDidChangeSession(() => refresh(true));
+    const subscription = isDesktop ? undefined : oauthService.onDidChangeSession(() => refresh(true));
     refresh();
     return () => {
       disposed = true;
-      subscription.dispose();
+      subscription?.dispose();
     };
-  }, [highspeedCardService, oauthService]);
+  }, [highspeedCardService, isDesktop, oauthService]);
   const [activeHighspeedCard, setActiveHighspeedCard] = useState<HighspeedCardSnapshot | null>(
     null,
   );
@@ -1710,12 +1717,19 @@ export function SessionPane({
   const workspaceConfigOptions = useZCodeSessionStore(
     (store) => store.getWorkspaceState(workspacePath, workspaceIdentity).configOptions,
   );
+  const configSnapshotSessionId = snapshot?.sessionId;
+  const configSnapshotMode = snapshot?.config.mode;
+  const configSnapshotModel = snapshot?.config.model;
+  const configSnapshotProvider = snapshot?.config.provider;
+  const configSnapshotThought = snapshot?.config.thought;
   useEffect(() => {
     if (
       !sessionId ||
-      snapshot?.sessionId !== sessionId ||
-      !snapshot.config.provider.trim() ||
-      !snapshot.config.model.trim() ||
+      configSnapshotSessionId !== sessionId ||
+      !configSnapshotProvider?.trim() ||
+      !configSnapshotModel?.trim() ||
+      configSnapshotMode === undefined ||
+      configSnapshotThought === undefined ||
       !workspaceConfigOptions?.length
     ) {
       return;
@@ -1728,16 +1742,21 @@ export function SessionPane({
       .setTaskConfigOptions(
         workspacePath,
         sessionId,
-        projectSessionConfigToTaskConfigOptions(workspaceConfigOptions, snapshot.config),
+        projectSessionConfigToTaskConfigOptions(workspaceConfigOptions, {
+          mode: configSnapshotMode,
+          model: configSnapshotModel,
+          provider: configSnapshotProvider,
+          thought: configSnapshotThought,
+        }),
         workspaceIdentity,
       );
   }, [
+    configSnapshotMode,
+    configSnapshotModel,
+    configSnapshotProvider,
+    configSnapshotSessionId,
+    configSnapshotThought,
     sessionId,
-    snapshot?.config.mode,
-    snapshot?.config.model,
-    snapshot?.config.provider,
-    snapshot?.config.thought,
-    snapshot?.sessionId,
     workspaceConfigOptions,
     workspaceIdentity,
     workspacePath,
@@ -1789,8 +1808,8 @@ export function SessionPane({
     [workspaceIdentity, workspacePath],
   );
   // 配置/发送顺序只属于当前会话，不能让 A 的慢回执阻塞 B。
-  const configCommandBarrier = useMemo(
-    () => createConfigCommandBarrier(),
+  const { barrier: configCommandBarrier } = useMemo(
+    () => ({ workspaceKey, sessionId, barrier: createConfigCommandBarrier() }),
     [workspaceKey, sessionId],
   );
   // 软审核不是阻塞交互，不能隐藏 Composer 或禁用选区引用。
@@ -2155,7 +2174,7 @@ export function SessionPane({
   const refreshTaskGroups = projectDirectory?.refreshTaskGroups;
   const revealTask = projectDirectory?.revealTask;
   const draftNavigation = useMemo(
-    () => ({ controller: new AbortController() }),
+    () => ({ workspaceKey, sessionId, controller: new AbortController() }),
     [workspaceKey, sessionId],
   );
   useEffect(() => {
@@ -2630,7 +2649,6 @@ export function SessionPane({
       resolveRecentScope,
       conversationTelemetry,
       layer,
-      provider,
       sendCommand,
       remoteAvailable,
       sessionId,
@@ -3559,15 +3577,16 @@ export function SessionPane({
     snapshot?.sessionId === effectiveSessionId &&
     (!snapshot.runtimeInitialization || snapshot.runtimeInitialization.status === "ready"),
   );
+  const draftPermissionGrantConfig = snapshot?.config;
   useEffect(() => {
-    if (sessionId === null && effectiveSessionId && pluginUiRuntimeReady && snapshot) {
-      observeDraftPermissionGrant(effectiveSessionId, snapshot.config);
+    if (sessionId === null && effectiveSessionId && pluginUiRuntimeReady && draftPermissionGrantConfig) {
+      observeDraftPermissionGrant(effectiveSessionId, draftPermissionGrantConfig);
     }
   }, [
     sessionId,
     effectiveSessionId,
     pluginUiRuntimeReady,
-    snapshot?.config,
+    draftPermissionGrantConfig,
     observeDraftPermissionGrant,
   ]);
   useLayoutEffect(() => {
@@ -3761,16 +3780,7 @@ export function SessionPane({
       // 消费 store 已按 deliveryKind 去重后的同一 realtime online 事件。
       showModelChangeNotice(transition.from, transition.to);
     },
-    [
-      effectiveSessionId,
-      focused,
-      provider,
-      sessionId,
-      showModelChangeNotice,
-      workspaceIdentity,
-      workspaceKey,
-      workspacePath,
-    ],
+    [effectiveSessionId, focused, showModelChangeNotice],
   );
   const onlineModelTransitionHandlerRef = useRef(handleOnlineModelTransition);
   useLayoutEffect(() => {
@@ -3787,9 +3797,13 @@ export function SessionPane({
     workspaceIdentity,
   });
 
+  // 已预热的会话晋升为正式会话时，effectiveSessionId 不变，仍持有原 lease。
+  const bindAcquiredLease = useEffectEvent((acquiredLease: SessionLease | null) => {
+    setLease({ sessionId, layer, lease: acquiredLease });
+  });
   useEffect(() => {
     if (!effectiveSessionId) {
-      setLease({ sessionId, layer, lease: null });
+      bindAcquiredLease(null);
       return;
     }
     const nextLease = layer.acquire(effectiveSessionId);
@@ -3798,7 +3812,7 @@ export function SessionPane({
     const offOnlineModelTransition = nextLease.store.onOnlineModelTransition((transition) => {
       onlineModelTransitionHandlerRef.current(effectiveSessionId, nextLease.store, transition);
     });
-    setLease({ sessionId, layer, lease: nextLease });
+    bindAcquiredLease(nextLease);
     return () => {
       offOnlineModelTransition();
       nextLease.release();
@@ -4401,11 +4415,13 @@ export function SessionPane({
       invalidateActiveHighspeedCard,
       intl,
       prepareHighspeedTurnFrom,
-      resolveInitialDraftConfig,
-      createSubmissionFromComposer,
       sessionId,
       settleCurrentQueueInputs,
+      viewWorktreeCreation,
       waitForDraftSession,
+      workspaceIdentity,
+      workspaceKey,
+      workspacePath,
     ],
   );
 
@@ -5429,6 +5445,7 @@ export function SessionPane({
     [handleDraftSelectThought, handleSelectModel, sessionId],
   );
 
+  const modelProvidersForRecovery = modelSelectionView?.providers;
   const handleRecoverCustomModelSelection = useCallback(
     async (value: string, sourceModel: ModelSelectionSource | null) => {
       const decoded = decodeCustomModelValue(value);
@@ -5439,9 +5456,8 @@ export function SessionPane({
       let modelValue = value;
       if (!decoded.modelName) {
         const fallbackModel =
-          modelSelectionView?.providers.find(
-            (candidate) => candidate.providerId === decoded.providerId,
-          )?.models[0]?.modelId ?? (modelSelectionView ? null : undefined);
+          modelProvidersForRecovery?.find((candidate) => candidate.providerId === decoded.providerId)
+            ?.models[0]?.modelId;
         if (!fallbackModel) {
           logger.warn("[v4-pane] custom provider 恢复跳过：provider 没有可用模型", {
             customProviderId: decoded.providerId,
@@ -5514,7 +5530,7 @@ export function SessionPane({
     [
       provider,
       handleDraftSelectModel,
-      sessionId,
+      modelProvidersForRecovery,
       showModelChangeNotice,
       workspaceIdentity,
       workspacePath,
@@ -5947,7 +5963,7 @@ export function SessionPane({
     if (next.size === pendingSubagentStopsRef.current.size) return;
     pendingSubagentStopsRef.current = next;
     setPendingSubagentStops(next);
-  }, [sessionId, subagents.running]);
+  }, [sessionId, subagents.revision, subagents.running]);
   const panelPendingSubagentStops = useMemo(
     () =>
       new Set(
@@ -6301,6 +6317,7 @@ export function SessionPane({
     conversationShareService,
     intl,
     remoteSessionId,
+    locale,
     sessionId,
     shareDraft,
     sharePublishing,

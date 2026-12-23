@@ -6,6 +6,7 @@ import {
 import { digestSummary, workspaceIdentitySummary } from "@zcode/core";
 import {
   buildWorkspaceHookBundleSnapshot,
+  getWorkspaceConfigPath,
   readWorkspaceHookProjectSources,
   readWorkspaceHookScriptStates,
   type WorkspaceHookRuntimeRoot,
@@ -29,7 +30,7 @@ export function createWorkspaceHookReviewMutationPort(
   options: WorkspaceHookReviewMutationPortOptions,
 ): WorkspaceHookReviewMutationPort {
   const workingDirectory = resolve(options.workingDirectory);
-  const editableConfigPath = resolve(workingDirectory, ".zcode", "config.json");
+  const editableConfigPath = getWorkspaceConfigPath(workingDirectory);
   const lockKey = editableConfigPath;
 
   return {

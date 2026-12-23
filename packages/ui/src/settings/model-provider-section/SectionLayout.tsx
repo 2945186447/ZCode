@@ -13,7 +13,7 @@ interface ModelProviderSectionLayoutProps {
   customLoading: boolean;
   onRefresh: () => void;
   addProviderLabel: string;
-  onAddProvider: () => void;
+  onAddProvider?: () => void;
   navigationGroups: ModelProviderNavGroup[];
   selectedNodeKey: string | null;
   onSelectNavItem: (item: ModelProviderNavGroup["items"][number]) => void;

@@ -2,6 +2,10 @@
 
 模型可见工具名是 `Agent`，历史别名是 `Task`。本设计文档称为 `Subagent`，但实现时需要保留 `Agent` 作为模型可见工具名，与兼容的 Claude Code 插件生态中的 agent 配置、transcript 和 SDK 事件保持一致。
 
+## YZCode 内置生图子智能体
+
+本机内置 `gpt-image` MCP 可用时，运行时提供同名内置子智能体，设置页使用只读内置条目。子智能体继承主对话模型做工具编排，生图或编辑时始终显式传入 `modelId: "gpt-image-2.5-sunburst"`；若工具不支持该参数或当前若依网关不允许该模型，则停止，不换模型或自动重试。主智能体按目录说明逐字委派用户原文，子智能体默认原样作为 `prompt`，执行信息单独传递；只有用户明确要求先优化再生成才可改写，单独的提示词优化不调用生图工具。工具仅允许该 MCP 的生成和编辑，不改变原权限。失败不重试、不换工具，不编造路径。内置版本启用时优先于同名自定义配置，不改写或删除文件。远端、独立 CLI 和禁用 MCP 的运行时不注册该内置子智能体。验收：本机内置目录只有一个同名条目，切换 MCP 配置不可把 HTTP 同名工具作为内置生图工具。
+
 ## 定位
 
 `Agent` 不是一个普通函数调用，而是一个小型 agent runtime 入口。它根据输入选择一种执行形态：
@@ -872,7 +876,7 @@ ZCode 应把 hook/MCP/skill 都视为外部 I/O 或扩展边界，必须带 trac
   或文件摘要；child topic 仍按原始事件生成完整工具行。foreground child 的等待态由父 Agent tool
   和 main turn phase 表达，background child 由 subagent manifest/background work 表达；权限、提问等
   阻塞交互继续按 subagent origin 代理到父会话。桌面 continuous 与手机 replayable 使用同一投影边界。
-- child runtime 的模型只来自已解析的 Agent profile；profile 未配置模型时继承父 runtime 当时的 `modelRef` 和 `modelProviderOptions`。`Agent` tool input 不提供 invocation 级模型覆盖，避免历史 tool call 参数覆盖 Settings 或 Markdown profile 的当前配置。
+- child runtime 的模型优先级为：内部 runtime model override → 显式 Agent profile 模型 → 父回合实际使用的模型及其生效选项（没有父回合模型对象时使用父 runtime 当前模型选择）。显式 profile 模型解析失败时阻断执行，不回退到父模型。内置 profile 未选模型时和「跟随主模型」使用同一条继承路径，Coding Plan 也不自动切换到 Flash；无需重新解析父回合已选定的模型。`Agent` tool input 不提供 invocation 级模型覆盖，避免历史 tool call 参数覆盖 Settings 或 Markdown profile 的当前配置。
 - 主 runtime 当前默认采用 embedded search 分支；主模型请求和
   Explore child 请求都隐藏 direct `Glob/Grep`，并通过 Bash `find` / `grep` function 承接
   broad file/code search。Windows CMD 或 legacy shell fallback 无法注入 Bash function 时，

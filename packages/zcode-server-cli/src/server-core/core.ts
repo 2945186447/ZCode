@@ -12,6 +12,7 @@ import {
   getCredentialsFilePath,
   ZCODE_BUILTIN_PROVIDER_CONFIG_FILE_ENV,
   createTopicResourcePeers,
+  setDataBaseDir,
 } from "@zcode/services/node";
 import { IZCodeAgentService } from "@zcode/services";
 import { ZCODE_APP_VERSION_ENV, ZCODE_VERSION, type SourceServerRunningTask } from "@zcode/shared";
@@ -25,7 +26,7 @@ import {
   SERVER_CREDENTIAL_FORMAT,
   SERVER_CREDENTIAL_FORMAT_ENV,
 } from "../contracts.js";
-import { resolveServerLayout } from "../runtime/paths.js";
+import { createServerRuntimeEnv, resolveServerLayout } from "../runtime/paths.js";
 
 declare const __ZCODE_BUILTIN_PROVIDER_CONFIG_JSON__: string | undefined;
 
@@ -43,6 +44,12 @@ export async function runServerCore(generation: number): Promise<void> {
     else parentDisconnected = true;
   });
   const layout = resolveServerLayout(process.env.ZCODE_SERVER_ROOT?.trim());
+  if (layout.productDataDir === ".yzcode") {
+    // 旧 Supervisor 或独立 Core 入口可能未传产品变量；在服务读路径和启动 Agent 前恢复安装命名空间。
+    Object.assign(process.env, createServerRuntimeEnv(layout));
+    delete process.env.ZCODE_SESSION_DB;
+    setDataBaseDir(layout.dataBaseDir);
+  }
   // Bug 原因（ZCT-2120452663971209216）：共享库被同机 Desktop 固定为系统库后，Core 读不到其密钥。
   // 准备命令此时已创建 Server 自有库；Core 只读该事实，并在任何凭据读写方创建前写入或清除
   // 进程环境，Core 内的凭据服务、兼容 cipher 和拉起的 Agent 由此指向同一文件。

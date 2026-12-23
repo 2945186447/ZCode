@@ -340,15 +340,9 @@ export function ConfirmDialogHost() {
                 variant={compact ? "outline" : "secondary"}
                 size={"lg"}
                 onClick={() => settleConfirmation(false)}
-                className={cn(
-                  isUpdateConfirmation ? "gap-1 px-2.5" : "h-9 gap-3 px-4",
-                  displayedRequest?.showKeyboardHints !== false && "justify-between sm:min-w-28",
-                )}
+                className={isUpdateConfirmation ? "px-2.5" : "h-9 px-4"}
               >
-                <span>{cancelLabel}</span>
-                {displayedRequest?.showKeyboardHints !== false ? (
-                  <span className="font-mono text-ui-base text-foreground-subtle">esc</span>
-                ) : null}
+                {cancelLabel}
               </Button>
             )}
             <Button
@@ -360,23 +354,9 @@ export function ConfirmDialogHost() {
               disabled={displayedRequest?.confirmDisabled}
               data-testid={TID_CONFIRM_DIALOG_CONFIRM}
               onClick={handleConfirm}
-              className={cn(
-                isUpdateConfirmation ? "gap-1 px-2.5" : "h-9 gap-3 px-4",
-                displayedRequest?.showKeyboardHints !== false && "justify-between sm:min-w-32",
-              )}
+              className={isUpdateConfirmation ? "px-2.5" : "h-9 px-4"}
             >
-              <span>{confirmLabel}</span>
-              {!destructive && displayedRequest?.showKeyboardHints !== false ? (
-                <span
-                  className={
-                    displayedRequest?.confirmVariant === "destructive"
-                      ? "text-ui-base text-destructive-foreground/60"
-                      : "text-ui-base text-primary-foreground/60"
-                  }
-                >
-                  ⏎
-                </span>
-              ) : null}
+              {confirmLabel}
             </Button>
           </div>
         </DialogFooter>

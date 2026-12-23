@@ -14,6 +14,8 @@ User       ~/.zcode/cli/config.json + plugin-secrets.json 的 user 条目
 Workspace  <workspace>/.zcode/config.json（启停）+ plugin-secrets.json 的 workspaces 条目（选项）
 ```
 
+上表为独立 ZCode 路径。YZCode 宿主下，项目启停、项目目录插件候选及配置导入使用当前产品的 `.yzcode/config.json`，不会自动读取或迁移 `.zcode/config.json` 或根 `zcode.json`。启动、实时配置与 Settings 使用同一项目路径规则；项目写入只针对当前 workspace，不能覆盖父级文件。验收时在同一项目放置两份配置，并验证项目启停只改各自文件，项目目录插件的相对路径仍从项目根解析。
+
 不实现以下内容：
 
 - `<workspace>/.zcode/config.local.json`；

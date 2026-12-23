@@ -1,13 +1,9 @@
 /* eslint-disable max-lines -- desktop runtime/env 解析需要集中维护 main/host/remote assets 的启动边界，拆分会扩大远程连接回归面。 */
 import { existsSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { join, resolve, win32 } from "node:path";
 import type { ConnectOptions } from "@zcode/server/remote";
 import { listSSHConfigAliasesFromLocalConfig } from "@zcode/services/node";
-import {
-  DEV_HELPER_APP_NAME,
-  HELPER_APP_NAME,
-} from "@zcode/zcode-cua/broker/helperConstants";
+import { DEV_HELPER_APP_NAME, HELPER_APP_NAME } from "@zcode/zcode-cua/broker/helperConstants";
 import {
   ZCODE_APP_VERSION_ENV,
   ZCODE_BUILD_COMMIT_ID_ENV,
@@ -15,7 +11,6 @@ import {
   ZCODE_COMMIT,
   ZCODE_DYNAMIC_WORKFLOW_MODE_ENV,
   ZCODE_ENV,
-  ZCODE_PRODUCT_FLAVOR,
   ZCODE_RUNTIME_ENV_KEY,
   ZCODE_VERSION,
   buildZCodeToolEnvPassthroughEnv,
@@ -32,6 +27,7 @@ import {
 import { resolvePlatformKeyForPackagedApp } from "../../scripts/target-platform.mjs";
 import {
   getAppConfigDir,
+  getZCodeDataRootDir,
   getDataBaseDir,
   ZCODE_CUA_BUNDLED_HELPER_APP_PATH_ENV,
   ZCODE_WINDOWS_APP_INSTALL_DIR_ENV,
@@ -40,34 +36,17 @@ import {
   resolveRemoteCdnBaseUrls as resolveOrderedRemoteCdnBaseUrls,
   type ResolveRemoteCdnOptions,
 } from "./remoteCdn.js";
-import {
-  getElectronAppPath,
-  isElectronAppPackaged,
-} from "./desktopElectronApp.js";
+import { getElectronAppPath, isElectronAppPackaged } from "./desktopElectronApp.js";
 
-declare const __YZ_BRAND_BUILD__: boolean | undefined;
 declare const __YZ_RUOYI_BASE_URL__: string | undefined;
-declare const __ZCODE_PACKAGED_AGENT_TELEMETRY_ENV__:
-  | Readonly<Record<string, string>>
-  | undefined;
+declare const __ZCODE_PACKAGED_AGENT_TELEMETRY_ENV__: Readonly<Record<string, string>> | undefined;
 
 const isLocalDevelopmentRuntime = !isElectronAppPackaged();
-export const isYzProduct =
-  typeof __YZ_BRAND_BUILD__ !== "undefined" && __YZ_BRAND_BUILD__;
 export const packagedRuoyiBaseUrl =
-  !isYzProduct
-    ? undefined
-    : typeof __YZ_RUOYI_BASE_URL__ === "string" && __YZ_RUOYI_BASE_URL__.trim()
-      ? __YZ_RUOYI_BASE_URL__.trim()
-      : undefined;
+  typeof __YZ_RUOYI_BASE_URL__ === "string" ? __YZ_RUOYI_BASE_URL__.trim() || undefined : undefined;
 export const desktopRuntimeEnv: ZCodeRuntimeEnv = isLocalDevelopmentRuntime
   ? "development"
   : "production";
-// 身份看编译期 flavor 而不是 ZCODE_ENV：ZCODE_PREVIEW_IDENTITY=1 的生产后端构建同样是 Preview，
-// 需要独立的应用名、Electron 数据目录和 Helper 安装子目录才能与正式版并排运行。
-export const isPreviewPackagedRuntime =
-  !isLocalDevelopmentRuntime && ZCODE_PRODUCT_FLAVOR === "preview";
-
 function readRuntimeEnvOverride(name: string): string | undefined {
   return process.env[name]?.trim() || undefined;
 }
@@ -80,14 +59,7 @@ function isTruthyRuntimeEnvOverride(name: string): boolean {
 // e2e 运行的是生产构建，默认会和本机正式版 ZCode 共用 app name / userData，
 // 触发 Electron 单实例锁后只激活已有窗口，Chromedriver 无法接管测试进程。
 // 这里允许测试显式隔离运行时身份，正常桌面/远控路径保持原来的默认值。
-export const runtimeApplicationName =
-  // 产品身份由 bootstrap 的编译期标志确定。
-  (isYzProduct ? "YZCode" : readRuntimeEnvOverride("ZCODE_DESKTOP_APPLICATION_NAME")) ??
-  (isLocalDevelopmentRuntime
-    ? "ZCode Dev"
-    : isPreviewPackagedRuntime
-      ? "ZCode Preview"
-      : "ZCode");
+export const runtimeApplicationName = "YZCode";
 // Electron 的 app.getPath("home") 不一定跟随测试进程里的 HOME 覆盖。
 // e2e 默认工作区依赖 home 路径，因此提供显式覆盖，避免测试写到开发者真实 ~/ZCodeProject。
 export const runtimeHomePath = readRuntimeEnvOverride("ZCODE_DESKTOP_HOME_DIR");
@@ -107,15 +79,9 @@ export const runtimeSessionDataPath =
 // e2e 如果再用 app.setPath 覆盖 userData/sessionData，端口文件会被写到另一个目录，
 // 导致 Electron 已启动但 WebDriver session 一直创建失败。测试态打开该开关后保留 Chromedriver 的目录。
 export const hostModulePath = join(import.meta.dirname, "../host/index.js");
-export const schedulerModulePath = join(
-  import.meta.dirname,
-  "../scheduler/index.js",
-);
+export const schedulerModulePath = join(import.meta.dirname, "../scheduler/index.js");
 // 全 App 唯一的扩展进程（docs/plugins/extension-host.md §12.1）。
-export const extensionHostModulePath = join(
-  import.meta.dirname,
-  "../extension-host/index.js",
-);
+export const extensionHostModulePath = join(import.meta.dirname, "../extension-host/index.js");
 export function getCredentialsDir() {
   return getAppConfigDir();
 }
@@ -156,9 +122,7 @@ function parseDotenv(content: string): Record<string, string> {
       continue;
     }
 
-    const normalized = line.startsWith("export ")
-      ? line.slice("export ".length).trim()
-      : line;
+    const normalized = line.startsWith("export ") ? line.slice("export ".length).trim() : line;
     const equalsIndex = normalized.indexOf("=");
     if (equalsIndex <= 0) {
       continue;
@@ -211,10 +175,7 @@ export function loadHostProcessEnvFromLocalFiles(): Record<string, string> {
     resolve(desktopRoot, ".env"),
     resolve(desktopRoot, ".env.local"),
     ...(isLocalDevelopmentRuntime
-      ? [
-          resolve(desktopRoot, ".env.development"),
-          resolve(desktopRoot, ".env.development.local"),
-        ]
+      ? [resolve(desktopRoot, ".env.development"), resolve(desktopRoot, ".env.development.local")]
       : []),
   ];
 
@@ -264,8 +225,7 @@ export function resolvePackagedAgentTelemetryEnv(
     OTEL_EXPORTER_OTLP_ENDPOINT: compiledEnv.OTEL_EXPORTER_OTLP_ENDPOINT,
     OTEL_EXPORTER_OTLP_HEADERS: compiledEnv.OTEL_EXPORTER_OTLP_HEADERS,
     OTEL_SERVICE_NAME: compiledEnv.OTEL_SERVICE_NAME,
-    ZCODE_TELEMETRY_RUNTIME_DISTRIBUTION:
-      compiledEnv.ZCODE_TELEMETRY_RUNTIME_DISTRIBUTION,
+    ZCODE_TELEMETRY_RUNTIME_DISTRIBUTION: compiledEnv.ZCODE_TELEMETRY_RUNTIME_DISTRIBUTION,
   });
 }
 
@@ -287,20 +247,11 @@ function isTruthyEnvFlag(value: string | undefined): boolean {
   }
 
   const normalized = value.trim().toLowerCase();
-  return (
-    normalized === "1" ||
-    normalized === "true" ||
-    normalized === "yes" ||
-    normalized === "on"
-  );
+  return normalized === "1" || normalized === "true" || normalized === "yes" || normalized === "on";
 }
 
-function shouldUseRemoteCdnInDevelopment(
-  localEnv: LocalRuntimeEnv = {},
-): boolean {
-  return isTruthyEnvFlag(
-    resolveEnvValue("ZCODE_DEV_REMOTE_ASSET_USE_CDN", localEnv),
-  );
+function shouldUseRemoteCdnInDevelopment(localEnv: LocalRuntimeEnv = {}): boolean {
+  return isTruthyEnvFlag(resolveEnvValue("ZCODE_DEV_REMOTE_ASSET_USE_CDN", localEnv));
 }
 
 function resolveRemoteCdnBaseUrls(
@@ -316,10 +267,7 @@ function resolveRemoteCdnBaseUrls(
   });
 }
 
-function resolveEnvValue(
-  envName: string,
-  localEnv: LocalRuntimeEnv = {},
-): string | undefined {
+function resolveEnvValue(envName: string, localEnv: LocalRuntimeEnv = {}): string | undefined {
   return process.env[envName]?.trim() || localEnv[envName]?.trim() || undefined;
 }
 
@@ -327,9 +275,7 @@ export function resolveZCodeEndpointEnvBaseOrigin(
   localEnv: LocalRuntimeEnv = {},
 ): string | undefined {
   const scopedEnvName =
-    ZCODE_ENV === "production"
-      ? "ZCODE_PRODUCTION_BASE_URL"
-      : "ZCODE_TEST_BASE_URL";
+    ZCODE_ENV === "production" ? "ZCODE_PRODUCTION_BASE_URL" : "ZCODE_TEST_BASE_URL";
   // Bugfix: main 进程临时验证更新服务时不会重新写 .env，命令行传入的 endpoint 必须优先于本地文件。
   return (
     process.env["ZCODE_BASE_URL"]?.trim() ||
@@ -352,9 +298,7 @@ function readDefinedProcessEnv(): Record<string, string> {
   return values;
 }
 
-function applySelectedZCodeEnvLinks(
-  env: Record<string, string>,
-): Record<string, string> {
+function applySelectedZCodeEnvLinks(env: Record<string, string>): Record<string, string> {
   const endpointEnv = {
     ...env,
     ZCODE_ENV,
@@ -362,14 +306,10 @@ function applySelectedZCodeEnvLinks(
 
   return {
     ...env,
-    ZCODE_BASE_URL:
-      env.ZCODE_BASE_URL ?? resolveRuntimeZCodeEndpointOrigin(endpointEnv),
-    ZAI_OAUTH_ORIGIN:
-      env.ZAI_OAUTH_ORIGIN ?? resolveZaiOAuthOrigin(endpointEnv),
-    ZAI_BUSINESS_BASE_URL:
-      env.ZAI_BUSINESS_BASE_URL ?? resolveZaiBusinessBaseUrl(endpointEnv),
-    ZAI_OAUTH_CLIENT_ID:
-      env.ZAI_OAUTH_CLIENT_ID ?? resolveZaiOAuthClientId(endpointEnv),
+    ZCODE_BASE_URL: env.ZCODE_BASE_URL ?? resolveRuntimeZCodeEndpointOrigin(endpointEnv),
+    ZAI_OAUTH_ORIGIN: env.ZAI_OAUTH_ORIGIN ?? resolveZaiOAuthOrigin(endpointEnv),
+    ZAI_BUSINESS_BASE_URL: env.ZAI_BUSINESS_BASE_URL ?? resolveZaiBusinessBaseUrl(endpointEnv),
+    ZAI_OAUTH_CLIENT_ID: env.ZAI_OAUTH_CLIENT_ID ?? resolveZaiOAuthClientId(endpointEnv),
   };
 }
 
@@ -378,10 +318,7 @@ function resolveHostProcessNodeEnv(): ZCodeRuntimeEnv {
 }
 
 function resolveRemoteAssetCacheDir(localEnv: LocalRuntimeEnv = {}): string {
-  const overrideCacheDir = resolveEnvValue(
-    "ZCODE_REMOTE_ASSET_CACHE_DIR",
-    localEnv,
-  );
+  const overrideCacheDir = resolveEnvValue("ZCODE_REMOTE_ASSET_CACHE_DIR", localEnv);
   if (overrideCacheDir) {
     // 开发态需要复用正式版 remote cache 验证下载判断，但不能整体切换 Electron userData。
     // 因此只允许覆盖 remote assets cache 目录，避免污染登录态、窗口状态等其它开发数据。
@@ -430,11 +367,7 @@ function resolveBundledZCodeAgentBinaryPath(): string | undefined {
   const platformKey = resolvePlatformKeyForPackagedApp();
   const candidates = [
     isElectronAppPackaged()
-      ? join(
-          process.resourcesPath,
-          runtime.bundledResourceDir,
-          ...entrySegments,
-        )
+      ? join(process.resourcesPath, runtime.bundledResourceDir, ...entrySegments)
       : null,
     // desktop 开发态的启动 cwd 可能是 packages/desktop，也可能是仓库根，
     // 之前这里只按 import.meta.dirname 的相对路径推导 bundled-agents，
@@ -471,8 +404,7 @@ function resolveBundledRuntimeToolBinaryPath(
   toolDir: string,
   binaryName: string,
 ): string | undefined {
-  const candidateBinaryName =
-    process.platform === "win32" ? `${binaryName}.exe` : binaryName;
+  const candidateBinaryName = process.platform === "win32" ? `${binaryName}.exe` : binaryName;
   const candidates = [
     isElectronAppPackaged()
       ? join(process.resourcesPath, "tools", toolDir, candidateBinaryName)
@@ -508,13 +440,7 @@ export function resolvePreinstalledEntryShimPath(): string | undefined {
       "preinstalled-entry-shim",
       shimName,
     ),
-    join(
-      process.cwd(),
-      "bundled-tools",
-      platformKey,
-      "preinstalled-entry-shim",
-      shimName,
-    ),
+    join(process.cwd(), "bundled-tools", platformKey, "preinstalled-entry-shim", shimName),
     join(
       process.cwd(),
       "packages",
@@ -547,8 +473,7 @@ function resolveHostProcessBinaryEnv(
   if (bundledPath) {
     return bundledPath;
   }
-  const explicitPath =
-    process.env[envVar]?.trim() || hostProcessLocalEnv[envVar]?.trim();
+  const explicitPath = process.env[envVar]?.trim() || hostProcessLocalEnv[envVar]?.trim();
   if (explicitPath && existsSync(explicitPath)) {
     return explicitPath;
   }
@@ -602,9 +527,7 @@ export function resolveDynamicWorkflowModeHostEnv(options: {
   return {};
 }
 
-export function buildHostProcessEnv(
-  hostProcessLocalEnv: Record<string, string>,
-) {
+export function buildHostProcessEnv(hostProcessLocalEnv: Record<string, string>) {
   const glmBinaryPath = resolveBundledGlmBinaryPath();
   const larkCliBinaryPath = resolveBundledLarkCliBinaryPath();
   const resolvedGlmBinaryPath = resolveHostProcessBinaryEnv(
@@ -632,16 +555,10 @@ export function buildHostProcessEnv(
           // (1|true|on, case-insensitive). Accepting only the literal "1" silently
           // ignored `true`/`on` set by scripts following the documented dev flow.
           ["1", "true", "on"].includes(
-              rawInheritedEnv.ZCODE_CUA_HELPER_ALLOW_UNSIGNED_LOCAL?.trim().toLowerCase() ??
-                "",
+              rawInheritedEnv.ZCODE_CUA_HELPER_ALLOW_UNSIGNED_LOCAL?.trim().toLowerCase() ?? "",
             )
           ? rawInheritedEnv.ZCODE_CUA_BUNDLED_HELPER_APP_PATH?.trim() ||
-            join(
-              rawInheritedEnv.ZCODE_HOME?.trim() || join(homedir(), ".zcode"),
-              "computer-use",
-              "dev",
-              DEV_HELPER_APP_NAME,
-            )
+            join(getZCodeDataRootDir(), "computer-use", "dev", DEV_HELPER_APP_NAME)
           : undefined;
   const windowsAppInstallDir = resolveWindowsAppInstallDirForDataBaseDirGuard();
   const agentTelemetryEnv = readZCodeAgentTelemetryEnv(rawInheritedEnv);
@@ -670,13 +587,13 @@ export function buildHostProcessEnv(
   const dynamicWorkflowModeHostEnv = resolveDynamicWorkflowModeHostEnv({
     inheritedValue: rawInheritedEnv[ZCODE_DYNAMIC_WORKFLOW_MODE_ENV],
     isPackaged: packagedDesktop,
-    isPreview: isPreviewPackagedRuntime,
+    isPreview: false,
   });
   // 三层里有两层不写这个键，空对象无法覆盖 inheritedEnv，所以先无条件删掉继承值再按决策 spread 回去。
   // 少了这一行，production 包和 dev 的非法取值都会原样穿透到 Host。
   delete inheritedEnv[ZCODE_DYNAMIC_WORKFLOW_MODE_ENV];
 
-  if (isYzProduct) delete inheritedEnv.ZCODE_SESSION_DB;
+  delete inheritedEnv.ZCODE_SESSION_DB;
   return {
     ...inheritedEnv,
     // OTLP 凭据只定向传到 host；host 初始化 services 时会立即捕获并从 process.env 清除，
@@ -685,23 +602,17 @@ export function buildHostProcessEnv(
     // ZCode 运行时不再使用 NODE_ENV；它会被用户 shell、包管理器和测试框架复用。
     // 这里显式下发 ZCODE_RUNTIME_ENV，并在继承环境里清掉 NODE_ENV，避免 host/agent/Bash 被污染。
     [ZCODE_RUNTIME_ENV_KEY]: resolveHostProcessNodeEnv(),
-    // 显式注入编译期产品身份，保证主进程与 host 的身份语义一致；地址独立解析。
-    // inheritedEnv 从 .env 通用变量补齐 ZCode/ZAI 链接，未覆盖时统一使用线上默认值。
-    // 编译进安装包的 YZ 产品隔离目录与本地 RuoYi 地址，在 Main -> Host -> Agent 边界显式下发。
-    ZCODE_PRODUCT_DATA_DIR: isYzProduct ? ".yzcode" : ".zcode",
-    ZCODE_IS_YZ_PRODUCT: isYzProduct ? "1" : "0",
-    ...(isYzProduct ? { ZCODE_HOME: join(dataBaseDir, ".yzcode"), ZCODE_STORAGE_DIR: join(dataBaseDir, ".yzcode"), ZCODE_SESSION_DB_PATH: join(dataBaseDir, ".yzcode", "cli", "db", "db.sqlite") } : {}),
+    // 本机 Host 与 Agent 共享桌面数据根，不能回退到独立 CLI 的默认目录。
+    ZCODE_PRODUCT_DATA_DIR: ".yzcode",
+    ZCODE_HOME: join(dataBaseDir, ".yzcode"),
+    ZCODE_STORAGE_DIR: join(dataBaseDir, ".yzcode"),
+    ZCODE_SESSION_DB_PATH: join(dataBaseDir, ".yzcode", "cli", "db", "db.sqlite"),
     ZCODE_ENV,
     ...(packagedRuoyiBaseUrl
       ? { ZCODE_RUOYI_BASE_URL: packagedRuoyiBaseUrl }
       : !packagedDesktop && rawInheritedEnv.ZCODE_RUOYI_BASE_URL
         ? { ZCODE_RUOYI_BASE_URL: rawInheritedEnv.ZCODE_RUOYI_BASE_URL }
         : {}),
-    // Preview 与生产版共享任务、配置和凭据，但不同版本的 Helper 不能互相覆盖或触发降级保护。
-    // 只隔离 computer-use 下的运行组件，不改写 ZCODE_HOME / ZCODE_DATA_BASE_DIR 业务数据根。
-    ...(isPreviewPackagedRuntime
-      ? { ZCODE_CUA_HELPER_INSTALL_VARIANT: "preview" }
-      : {}),
     // Dynamic Workflow 灰度的本地覆盖：Main 决策后写入，production 包为空对象（继承值已在上面删除）。
     ...dynamicWorkflowModeHostEnv,
     // 模型请求默认 header 由 agent 进程构造，过去只继承 shell env 导致桌面启动时拿不到 app 版本。
@@ -710,18 +621,12 @@ export function buildHostProcessEnv(
     // Telemetry 的构建身份必须来自 Desktop 编译期元数据，不能让 Agent 在运行时读取
     // 工作树或根据安装路径猜测；否则同一产品版本的不同修复包无法在 ARMS 中区分。
     [ZCODE_BUILD_COMMIT_ID_ENV]: ZCODE_COMMIT,
-    ...((isYzProduct || dataBaseDir !== homedir()) ? { ZCODE_DATA_BASE_DIR: dataBaseDir } : {}),
-    ...(windowsAppInstallDir
-      ? { [ZCODE_WINDOWS_APP_INSTALL_DIR_ENV]: windowsAppInstallDir }
-      : {}),
+    ZCODE_DATA_BASE_DIR: dataBaseDir,
+    ...(windowsAppInstallDir ? { [ZCODE_WINDOWS_APP_INSTALL_DIR_ENV]: windowsAppInstallDir } : {}),
     ...(bundledCuaHelperAppPath
       ? { [ZCODE_CUA_BUNDLED_HELPER_APP_PATH_ENV]: bundledCuaHelperAppPath }
       : {}),
-    ...(resolvedGlmBinaryPath
-      ? { GLM_BINARY_PATH: resolvedGlmBinaryPath }
-      : {}),
-    ...(resolvedLarkCliBinaryPath
-      ? { ZCODE_LARK_CLI_BINARY: resolvedLarkCliBinaryPath }
-      : {}),
+    ...(resolvedGlmBinaryPath ? { GLM_BINARY_PATH: resolvedGlmBinaryPath } : {}),
+    ...(resolvedLarkCliBinaryPath ? { ZCODE_LARK_CLI_BINARY: resolvedLarkCliBinaryPath } : {}),
   };
 }

@@ -110,6 +110,42 @@ const HOOK_LIFECYCLE_EVENT_TYPES_FOR_TEST = new Set<SessionEvent["type"]>([
 ]);
 
 describe("cold conversation three-source merge", () => {
+  it("keeps the latest model selected after the last persisted turn", () => {
+    const turnId = "persisted-turn";
+    const previous = { providerId: "ruoyi:gateway:yonzee", modelId: "removed-model" };
+    const current = {
+      providerId: previous.providerId,
+      modelId: "available-model",
+      options: { reasoningLevel: "low" },
+    };
+    const lastSelection = event(4, SessionEventType.ModelSelected, { modelSelection: current });
+    const user = userMessage("u-model", "previous prompt", 1_000, turnId);
+    const historySelection = event(
+      2,
+      SessionEventType.ModelSelected,
+      { modelSelection: previous },
+      turnId,
+    );
+    const merged = mergeColdConversationEvents({
+      sessionId: "s1",
+      messages: [
+        {
+          ...user,
+          info: { ...user.info, modelSelection: previous },
+        },
+      ],
+      memoryEvents: [
+        event(1, SessionEventType.TurnStarted, { messageId: "u-model" }, turnId),
+        historySelection,
+        event(3, SessionEventType.TurnComplete, {}, turnId),
+        lastSelection,
+      ],
+    });
+
+    expect(merged.events).not.toContainEqual(expect.objectContaining({ id: historySelection.id }));
+    expect(merged.events.at(-1)?.id).toBe(lastSelection.id);
+    expect(reduce(merged.events).getSnapshot().config.modelSelection).toEqual(current);
+  });
   it("preserves a Highspeed fallback marker across cold transcript recovery", () => {
     const turnId = "runtime-turn-highspeed-fallback";
     const user = userMessage("u-highspeed-fallback", "accelerated prompt", 1_000, turnId);

@@ -1,4 +1,4 @@
-import { app, Menu, Tray } from "electron";
+import { app, Menu, nativeImage, Tray } from "electron";
 import { join } from "node:path";
 import {
   DesktopCommandIds,
@@ -24,6 +24,39 @@ export function resolveDesktopTrayIconPath(platform: NodeJS.Platform = process.p
     : join(import.meta.dirname, "../../build/yz-icon.ico");
 }
 
+function createWindowsTrayImage() {
+  const path = app.isPackaged
+    ? join(process.resourcesPath, "icon.png")
+    : join(import.meta.dirname, "../../build/yz-512.png");
+  const image = nativeImage.createFromPath(path);
+  if (image.isEmpty()) return resolveDesktopTrayIconPath("win32");
+
+  const { width, height } = image.getSize();
+  const pixels = image.toBitmap();
+  const output = Buffer.from(pixels);
+  const scale = 0.78;
+  const background = [0x12, 0x11, 0x10] as const; // Bitmap channels are BGRA.
+
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const offset = (y * width + x) * 4;
+      if (!pixels[offset + 3]) continue;
+      const sx = Math.floor((x + 0.5 - width / 2) / scale + width / 2);
+      const sy = Math.floor((y + 0.5 - height / 2) / scale + height / 2);
+      const source = (sy * width + sx) * 4;
+      const coverage = sx >= 0 && sx < width && sy >= 0 && sy < height
+        ? Math.max(0, (pixels[source + 2]! - background[2]) / (255 - background[2]))
+        : 0;
+      for (const [channel, color] of background.entries()) {
+        output[offset + channel] = Math.round(
+          Math.min(color, pixels[offset + channel]!) * (1 - coverage) + 255 * coverage,
+        );
+      }
+    }
+  }
+  return nativeImage.createFromBitmap(output, { width, height });
+}
+
 export function createDesktopTray(options: {
   platform?: NodeJS.Platform;
   getLocale: () => Locale;
@@ -44,7 +77,9 @@ export function createDesktopTray(options: {
   }
 
   try {
-    desktopTray = new Tray(resolveDesktopTrayIconPath(platform));
+    desktopTray = new Tray(
+      platform === "win32" ? createWindowsTrayImage() : resolveDesktopTrayIconPath(platform),
+    );
   } catch (error) {
     options.logger.warn("[desktop-tray] failed to create tray icon", error);
     return null;

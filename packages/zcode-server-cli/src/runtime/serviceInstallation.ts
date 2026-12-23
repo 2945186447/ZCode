@@ -36,6 +36,8 @@ async function resolveLegacyServiceRegistration(layout: ServerLayout): Promise<{
   descriptor: ReturnType<typeof createServiceDescriptor>;
   descriptorPath: string;
 } | null> {
+  // Bug 原因：旧无后缀服务名是上游账号级别的，YZ 根从未拥有该注册。
+  if (layout.productDataDir === ".yzcode") return null;
   const platform = currentServicePlatform();
   const kind = platform === "darwin" ? "launchd" : platform === "linux" ? "systemd" : "task-scheduler";
   const descriptorPath = join(layout.serviceDir, `${kind}.service`);

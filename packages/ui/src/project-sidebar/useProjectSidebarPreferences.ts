@@ -153,22 +153,27 @@ export function useProjectSidebarPreferences(
       return next;
     });
   }, []);
+  const { order } = preferences;
+  const sort = useCallback(
+    (items: VirtualProject[]) => {
+      // 删除只由权威目录移除行；提前清理排序键会把刷新前的旧行追加到末尾，造成跳动。
+      const sortedKeys = reconcileProjectOrder(order, items.map(projectKey), upgradeKeys);
+      const positions = new Map(sortedKeys.map((key, index) => [key, index]));
+      return [...items].sort(
+        (a, b) => positions.get(projectKey(a))! - positions.get(projectKey(b))!,
+      );
+    },
+    [order, upgradeKeys],
+  );
   return useMemo(
     () => ({
-      order: preferences.order,
+      order,
       prepend: (project: VirtualProject) =>
         changeOrder((order) => [
           projectKey(project),
           ...order.filter((key) => key !== projectKey(project)),
         ]),
-      sort: (items: VirtualProject[]) => {
-        // 删除只由权威目录移除行；提前清理排序键会把刷新前的旧行追加到末尾，造成跳动。
-        const order = reconcileProjectOrder(preferences.order, items.map(projectKey), upgradeKeys);
-        const positions = new Map(order.map((key, index) => [key, index]));
-        return [...items].sort(
-          (a, b) => positions.get(projectKey(a))! - positions.get(projectKey(b))!,
-        );
-      },
+      sort,
       reorder: (section: VirtualProject[], active: string, over: string) =>
         changeOrder((order) => moveProjectOrder(order, section.map(projectKey), active, over)),
       view: preferences.view,
@@ -194,6 +199,6 @@ export function useProjectSidebarPreferences(
         }),
       setExpanded,
     }),
-    [preferences, changeOrder, setView, setExpanded, legacyExpansion, upgradeKeys],
+    [preferences, order, sort, changeOrder, setView, setExpanded, legacyExpansion],
   );
 }

@@ -1,5 +1,16 @@
 # Tool Change Chain Spec
 
+## 内置子智能体默认跟随主模型
+
+`Agent` / `Task` 执行链路：父回合的实际模型 → CLI core 的子会话模型选择 → child runtime。
+内置 profile 未显式选模型时，直接复用父回合实际使用的模型及其生效选项；不按 Coding Plan 或模型 ID 自动切换到 Flash，也不重新解析父模型。没有父回合模型对象时，用父 runtime 当前选择。内部 runtime override 仍优先于显式 profile；显式 profile 仍走既有解析，失败不回退。只改执行时的默认选择，不改变工具 schema、权限、事件或历史数据。详见 [Subagent Tool](07-subagent.md)。
+
+回归：core `subagent-default-flash-model.test.ts` 验证 Explore 和 general-purpose 的实际请求继承父模型与选项、Flash 仍可显式选择；`subagent-effective-selection.test.ts` 验证显式配置和内部 override 优先级及错误处理。
+
+## YZCode 内置生图 Agent
+
+`Agent` 的本机目录按内置生图 MCP 声明加入只读 `image-gen` profile，且仅开放两个生图 MCP 工具。系统提示词要求显式传入固定生图模型 `gpt-image-2.5-sunburst`；不改变 MCP schema、Host 模型校验、工具审批或网关请求默认值。`image-gen` 的注册由 bootstrap 决定；core 仅保留已注入的 profile，不从模型覆盖或继承列表推断生图能力。详见 [Subagent Tool](07-subagent.md)。
+
 ## YZCode 官方搜图插件移除
 
 移除 `image-search@zcode-plugins-official` 的内置定义与默认启用声明。插件发现结果按完整 ID 排除该插件，覆盖历史缓存、已安装记录及显式启用状态，使其 MCP、技能及工具均不进入新会话。第三方插件继续按各自配置加载。已产生的会话历史保留，运行中的旧会话需重新加载工具后生效。验收检查新旧配置下发现结果均不含该 ID，并核对默认启用集合。

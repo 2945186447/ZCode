@@ -223,27 +223,25 @@ export function useModelProviderNavigation({
       }),
       ...codingPlanItems.filter((item) => isStartPlanModelProviderId(item.presetId)),
     ];
-    const groups: ModelProviderNavGroup[] = [
-      ...(!hideOfficialPlans || presetItems.length > 0
-        ? [
-            {
-              id: "preset",
-              title: intl.formatMessage({ id: "settings.modelProvider.presetTitle" }),
-              items: presetItems,
-            },
-          ]
-        : []),
-      {
-        title: intl.formatMessage({ id: "settings.modelProvider.customTitle" }),
-        items: customProviders.map((provider) => ({
-          key: createCustomProviderNodeKey(provider.providerId),
-          type: "custom" as const,
-          label: getProviderFormLabel(provider),
-          provider,
-          statusActive: provider.executable === true,
-        })),
-      },
-    ];
+    const groups: ModelProviderNavGroup[] = [];
+    if (!hideOfficialPlans || presetItems.length > 0) {
+      groups.push({
+        id: "preset",
+        title: intl.formatMessage({ id: "settings.modelProvider.presetTitle" }),
+        items: presetItems,
+      });
+    }
+    groups.push({
+      id: "custom",
+      title: intl.formatMessage({ id: "settings.modelProvider.customTitle" }),
+      items: customProviders.map((provider) => ({
+        key: createCustomProviderNodeKey(provider.providerId),
+        type: "custom",
+        label: getProviderFormLabel(provider),
+        provider,
+        statusActive: provider.executable === true,
+      })),
+    });
 
     return groups;
   }, [
@@ -254,9 +252,9 @@ export function useModelProviderNavigation({
     // 语言切换时 provider/权益引用可能不变，必须依赖 intl 才能刷新旧 locale 的文案。
     intl,
     connectionSelections,
-    pendingConnectionSelections,
     presetProviders,
     modelProviders,
+    hideOfficialPlans,
   ]);
 
   const navigationItems = useMemo(() => {

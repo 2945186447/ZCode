@@ -41,7 +41,6 @@ import { type TabStore, type TabStoreState } from "@/store/tabStore.js";
 import type { RootProps } from "@/root/types.js";
 import {
   hadPersistedPaneLayoutAtModuleLoad,
-  INITIAL_PANE_LAYOUT,
   usePaneLayoutStore,
 } from "@/v4/paneLayoutStore.js";
 import { resolveWorkbenchNewTaskTarget } from "@/conversation-workspace-target/workbenchTarget.js";
@@ -102,7 +101,6 @@ export function useRootWorkspaceActions({
   updateAppSettings,
   setOAuthError,
   setUser,
-  setRuoyiLoginCompleted,
   onProviderFamilyDomainClearedAfterLogout,
   setLogoutRelaunchPending,
   userId,
@@ -127,7 +125,6 @@ export function useRootWorkspaceActions({
   updateAppSettings: (patch: Partial<AppSettings>) => Promise<void>;
   setOAuthError: (error: string | null) => void;
   setUser: (user: UserInfo | null) => void;
-  setRuoyiLoginCompleted?: (completed: boolean) => void;
   onProviderFamilyDomainClearedAfterLogout?: () => void;
   /** 桌面端退出流程露出登录入口前到 App 重启的阻断态；为 true 时 Root 只渲染启动画面。 */
   setLogoutRelaunchPending: (pending: boolean) => void;
@@ -448,6 +445,7 @@ export function useRootWorkspaceActions({
     },
     [
       services.projectService,
+      services.taskGroupService,
       intl,
       composerClientNamespace,
       activeWorkspacePath,
@@ -509,8 +507,6 @@ export function useRootWorkspaceActions({
 
     if (isDesktop) {
       await services.ruoyiAuthService.logout();
-      setRuoyiLoginCompleted?.(false);
-      onProviderFamilyDomainClearedAfterLogout?.();
       return;
     }
 
@@ -574,7 +570,6 @@ export function useRootWorkspaceActions({
     services.settingService,
     setLogoutRelaunchPending,
     setOAuthError,
-    setRuoyiLoginCompleted,
     setUser,
     updateAppSettings,
     userId,

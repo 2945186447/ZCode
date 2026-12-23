@@ -5,6 +5,43 @@ import { describe, expect, it } from "vitest";
 import { createNodeCustomCommandAdapter } from "../src/commands/index.js";
 
 describe("NodeCustomCommandAdapter", () => {
+  it("pairs YZ user and project roots without moving neutral commands", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "zcode-command-product-"));
+    const home = join(dir, "home");
+    const data = join(dir, "data");
+    const workspace = join(dir, "work");
+    const extra = join(dir, "extra");
+    try {
+      await Promise.all([
+        writeCommand(join(home, ".zcode", "commands"), "z-user", "ZCode user"),
+        writeCommand(join(workspace, ".zcode", "commands"), "z-project", "ZCode project"),
+        writeCommand(join(data, ".yzcode", "commands"), "yz-user", "YZ user"),
+        writeCommand(join(workspace, ".yzcode", "commands"), "yz-project", "YZ project"),
+        writeCommand(join(extra, ".yzcode", "commands"), "yz-extra", "YZ additional directory"),
+        writeCommand(join(home, ".agents", "commands"), "neutral", "Neutral user"),
+        writeCommand(join(data, ".agents", "commands"), "decoy", "Wrong neutral root"),
+      ]);
+      const list = async (env: NodeJS.ProcessEnv) => {
+        const adapter = createNodeCustomCommandAdapter({
+          additionalDirectories: [extra],
+          env,
+          homeDirectory: home,
+        });
+        const { commands } = await adapter.discoverCommands({ workingDirectory: workspace });
+        return commands.map(({ name }) => name);
+      };
+      expect(await list({ ZCODE_DATA_BASE_DIR: data })).toEqual(["neutral", "z-project", "z-user"]);
+      expect(await list({ ZCODE_PRODUCT_DATA_DIR: ".yzcode", ZCODE_DATA_BASE_DIR: data })).toEqual([
+        "extra:yz-extra",
+        "neutral",
+        "yz-project",
+        "yz-user",
+      ]);
+    } finally {
+      await rm(dir, { force: true, recursive: true });
+    }
+  });
+
   it("discovers project custom commands with frontmatter", async () => {
     const dir = await mkdtemp(join(tmpdir(), "zcode-commands-"));
     const commandDir = join(dir, ".zcode", "commands", "frontend");

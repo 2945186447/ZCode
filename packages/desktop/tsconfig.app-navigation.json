@@ -2,6 +2,8 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "outDir": "out/app-control-navigation",
+    // 桌面开发启动会清除 out；增量记录与声明一起清除，避免下一次检查误判声明已生成。
+    "tsBuildInfoFile": "out/app-control-navigation/tsconfig.tsbuildinfo",
     "rootDir": "src/app-control-navigation",
     "lib": ["es2025", "dom"],
     "types": ["node", "electron"]

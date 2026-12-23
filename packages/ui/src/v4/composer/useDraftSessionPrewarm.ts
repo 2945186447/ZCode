@@ -602,9 +602,15 @@ export function useDraftSessionPrewarm(params: {
     () => ({ workspaceKey, paneId, transportIdentity }),
     [paneId, transportIdentity, workspaceKey],
   );
-  const generation = useMemo(() => ({ owner }), [enabled, invalidationVersion, owner]);
+  const generation = useMemo(
+    () => ({ enabled, invalidationVersion, owner }),
+    [enabled, invalidationVersion, owner],
+  );
   const acquired = useRef<AcquiredDraftPrewarm | null>(null);
+  // 回调变化只更新现有 owner，不能触发预热会话回收与重建。
+  const callbacksRef = useRef({ dispatchCommand, resolveInitialConfig });
   useLayoutEffect(() => {
+    callbacksRef.current = { dispatchCommand, resolveInitialConfig };
     if (acquired.current?.generation === generation) {
       acquired.current.coordinator.update(dispatchCommand, resolveInitialConfig);
     }
@@ -618,6 +624,7 @@ export function useDraftSessionPrewarm(params: {
     if (!enabled) return;
     // 原先在 render 登记，未启用预热的历史页没有 acquire/release，Map 会永久保留闭包中的
     // 已关闭 store 和历史。登记与订阅必须同属已提交的 effect，中止 render 也不能留下 owner。
+    const { dispatchCommand, resolveInitialConfig } = callbacksRef.current;
     const coordinator = getDraftSessionPrewarmCoordinator({
       ...owner,
       dispatchCommand,

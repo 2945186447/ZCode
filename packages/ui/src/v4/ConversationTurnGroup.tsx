@@ -243,7 +243,7 @@ function TurnChatLoadingSlot({
 function useConversationAssistantWorkItems(
   rows: readonly AssistantWorkRow[],
   context: ConversationRowRenderContext,
-  stageTailIsRunning = false,
+  _stageTailIsRunning = false,
 ) {
   const showReasoning = context.messageStreamShowReasoning === true;
   const firstReasoningRowId = context.messageStreamFirstReasoningRowId;
@@ -1322,14 +1322,13 @@ function ConversationTurnGroupImpl({
   // （模型说完一段正在调工具），但最新文本行已经终态，那时 copyText 仍须可用。
   const assistantTextTerminal =
     latestAssistantTextRow?.state === "complete" || latestAssistantTextRow?.state === "interrupted";
+  const { assistantTextRows, assistantWorkRows } = unit;
   const assistantRawCopyText = useMemo(
-    () => (assistantTextTerminal ? resolveAssistantCopyText(unit) : undefined),
-    [
-      assistantTextTerminal,
-      unit.assistantTextRows,
-      unit.assistantWorkRows,
-      unit.latestAssistantTextRow,
-    ],
+    () =>
+      assistantTextTerminal
+        ? resolveAssistantCopyText({ assistantTextRows, assistantWorkRows, latestAssistantTextRow })
+        : undefined,
+    [assistantTextTerminal, assistantTextRows, assistantWorkRows, latestAssistantTextRow],
   );
   const assistantFileSummaryText = useMemo(
     () => unit.assistantTextRows.map((row) => row.text).join("\n\n"),

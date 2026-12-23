@@ -50,7 +50,8 @@ export function mergeMcpServerStatusSnapshots(
       return server;
     }
     const snapshot = statuses[server.name];
-    if (!snapshot) {
+    // 同名内置 MCP 的连接状态不属于用户配置行。
+    if (!snapshot || snapshot.transport === "in-process") {
       if (markMissingConnectingAsError && server.enabled && server.status === "connecting") {
         return {
           ...server,
