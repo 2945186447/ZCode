@@ -2,6 +2,7 @@ import { PenIcon } from "lucide-react";
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useId,
   useLayoutEffect,
   useRef,
@@ -18,6 +19,14 @@ import { HEAD_ROW, MARK_X, stationX } from "./timeline-geometry.js";
 /** 补全接进 run 之后框自己画一遍、头染警示色的时长（docs/dynamic-workflow/presentation.md「The stroke」）。 */
 export const FILL_FRESH_MS = 2_000;
 
+function freshFillIds(fills: readonly { holeId: string; filledAt?: number }[], now: number) {
+  return new Set(
+    fills
+      .filter((fill) => fill.filledAt !== undefined && now - fill.filledAt < FILL_FRESH_MS)
+      .map((fill) => fill.holeId),
+  );
+}
+
 /**
  * 哪些补全此刻「新鲜」：`filledAt` 之后两秒内。用 state + 定时器而不是每帧读时钟：模型没有时间，
  * 时钟只在这里、只为这两秒存在。有头的补全与无阶段的补全（笔标）一视同仁。
@@ -25,24 +34,15 @@ export const FILL_FRESH_MS = 2_000;
 export function useFreshFills(
   fills: readonly { holeId: string; filledAt?: number }[],
 ): ReadonlySet<string> {
-  const compute = () => {
-    const now = Date.now();
-    return new Set(
-      fills
-        .filter((fill) => fill.filledAt !== undefined && now - fill.filledAt < FILL_FRESH_MS)
-        .map((fill) => fill.holeId),
-    );
-  };
-  const computeFresh = useEffectEvent(compute);
   const getCurrentFills = useEffectEvent(() => fills);
-  const [fresh, setFresh] = useState<ReadonlySet<string>>(compute);
+  const [fresh, setFresh] = useState<ReadonlySet<string>>(() => freshFillIds(fills, Date.now()));
   const key = fills.map((fill) => `${fill.holeId}@${fill.filledAt ?? ""}`).join("\u0000");
   useEffect(() => {
-    const next = computeFresh();
-    setFresh(next);
-    if (next.size === 0) return undefined;
     const fills = getCurrentFills();
     const now = Date.now();
+    const next = freshFillIds(fills, now);
+    setFresh(next);
+    if (next.size === 0) return undefined;
     const latest = Math.max(
       ...fills.filter((fill) => next.has(fill.holeId)).map((fill) => fill.filledAt ?? now),
     );

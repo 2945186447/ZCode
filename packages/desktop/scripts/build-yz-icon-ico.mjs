@@ -1,8 +1,8 @@
-import fs from 'node:fs';
-import { resolve } from 'node:path';
-import { PNG } from 'pngjs';
+import fs from "node:fs";
+import { resolve } from "node:path";
+import { PNG } from "pngjs";
 
-const root = resolve(process.argv[2] ?? 'packages/desktop/build');
+const root = resolve(process.argv[2] ?? "packages/desktop/build");
 const sizes = [16, 24, 32, 48, 64, 128, 256];
 const frames = sizes.map((size) => ({
   size,
@@ -31,4 +31,7 @@ for (const frame of frames) {
   entries.push(entry);
   offset += frame.data.length;
 }
-fs.writeFileSync(resolve(root, 'yz-icon.ico'), Buffer.concat([header, ...entries, ...frames.map((frame) => frame.data)]));
+fs.writeFileSync(
+  resolve(root, "yz-icon.ico"),
+  Buffer.concat([header, ...entries, ...frames.map((frame) => frame.data)]),
+);

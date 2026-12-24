@@ -3,7 +3,7 @@
 // 多消费者共享：同一 endpoint+workspace 的订阅经 sessionsIndexRegistry 引用计数复用（地基）。
 // scope 携带 endpoint 维度与该 endpoint 的 agentService（resolveWorkspaceServices 产物），
 // remote shard（web/手机远控/SSH workspace）经 @zcode/rpc proxy 走同一条 sessions-index 链路。
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ZCodeTaskMeta } from "@zcode/shared";
 import { useBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
 import { compareZCodeTaskListItems } from "@/lib/taskListOrdering.js";
@@ -103,31 +103,25 @@ export function useWorkspaceSessionsIndexItems(
 
   // scope 签名稳定化，避免每渲染重算协调；effect/memo 通过 ref 读取内容等价的最新 scopes。
   // endpointKey、workspacePath 或 agentService generation 变化都会换签名。
-  const signature = useMemo(
-    () =>
-      scopes
-        .map((scope) => {
-          const agentService = scope.agentService ?? baseAgentService;
-          return agentService
-            ? buildScopeBindingKey(scope, agentService)
-            : `${entryKeyOf(scope)} ${scope.workspacePath} service-unavailable`;
-        })
-        .sort()
-        .join("|"),
-    [scopes, baseAgentService],
-  );
+  const scopeSignature = scopes
+    .map((scope) => {
+      const agentService = scope.agentService ?? baseAgentService;
+      return agentService
+        ? buildScopeBindingKey(scope, agentService)
+        : `${entryKeyOf(scope)} ${scope.workspacePath} service-unavailable`;
+    })
+    .sort()
+    .join("|");
   const scopesRef = useRef(scopes);
   scopesRef.current = scopes;
-
-  // tick：任一 store 变化 +1，驱动聚合 memo 重算。
-  const [tick, setTick] = useState(0);
-  const bumpTick = useCallback(() => setTick((n) => n + 1), []);
+  const [subscriptionRevision, setSubscriptionRevision] = useState(0);
   const subscriptionSetRef = useRef<WorkspaceSessionsIndexSubscriptionSet | null>(null);
   if (subscriptionSetRef.current === null) {
-    subscriptionSetRef.current = new WorkspaceSessionsIndexSubscriptionSet(bumpTick);
+    subscriptionSetRef.current = new WorkspaceSessionsIndexSubscriptionSet(() => {
+      setSubscriptionRevision((revision) => revision + 1);
+    });
   }
   const subscriptionSet = subscriptionSetRef.current;
-
   useEffect(() => {
     const bindings: WorkspaceSessionsIndexBinding[] = [];
     for (const scope of scopesRef.current) {
@@ -141,7 +135,7 @@ export function useWorkspaceSessionsIndexItems(
     subscriptionSet.reconcile(bindings);
     // signature 覆盖 scopes、endpoint、workspacePath 与 service generation 变化；
     // reconcile 只 acquire/release 真正发生变化的绑定。
-  }, [signature, baseAgentService, subscriptionSet]);
+  }, [scopeSignature, baseAgentService, subscriptionSet]);
 
   useEffect(
     () => () => {
@@ -210,7 +204,7 @@ export function useWorkspaceSessionsIndexItems(
       sourceRevisionByScopeKey,
       hydratingEndpointKeys: hydrating,
     };
-  }, [baseAgentService, signature, subscriptionSet, tick]);
+  }, [baseAgentService, scopeSignature, subscriptionRevision, subscriptionSet]);
 }
 
 function buildSummaryIdentityKey(scope: WorkspaceSessionsIndexScope, sessionId: string): string {

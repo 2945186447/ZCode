@@ -182,31 +182,21 @@ export function PreviewPaneContent({
     unsupported: intl.formatMessage({ id: "codeViewer.mediaUnsupported" }),
   };
   const multiFileDiffFiles = useMemo(() => {
-    if (source.type !== "multi-file-diff") {
-      return null;
-    }
-
-    // DiffViewer 是 memo 组件，预览 pane 父级滚动/加载状态刷新时，
-    // JSX 内联 oldFile/newFile 会生成新对象并强制 diff 重新渲染。
+    if (source.type !== "multi-file-diff") return null;
+    const diff = source;
     return {
       oldFile: {
-        name: source.path ?? source.title,
-        contents: source.beforeContent,
-        cacheKey: `old:${source.path ?? source.title}:${source.beforeContent.length}:${source.beforeContent.slice(0, 100)}:${source.beforeContent.slice(-100)}`,
+        name: diff.path ?? diff.title,
+        contents: diff.beforeContent,
+        cacheKey: `old:${diff.path ?? diff.title}:${diff.beforeContent.length}:${diff.beforeContent.slice(0, 100)}:${diff.beforeContent.slice(-100)}`,
       },
       newFile: {
-        name: source.path ?? source.title,
-        contents: source.afterContent,
-        cacheKey: `new:${source.path ?? source.title}:${source.afterContent.length}:${source.afterContent.slice(0, 100)}:${source.afterContent.slice(-100)}`,
+        name: diff.path ?? diff.title,
+        contents: diff.afterContent,
+        cacheKey: `new:${diff.path ?? diff.title}:${diff.afterContent.length}:${diff.afterContent.slice(0, 100)}:${diff.afterContent.slice(-100)}`,
       },
     };
-  }, [
-    source.type,
-    source.type === "multi-file-diff" ? source.afterContent : null,
-    source.type === "multi-file-diff" ? source.beforeContent : null,
-    source.type === "multi-file-diff" ? source.path : null,
-    source.type === "multi-file-diff" ? source.title : null,
-  ]);
+  }, [source]);
 
   if (source.type === "patch") {
     return (

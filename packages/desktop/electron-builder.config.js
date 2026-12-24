@@ -254,7 +254,11 @@ const shouldEnableWindowsVsign =
 const commandStdoutMaxBuffer = 64 * 1024 * 1024;
 const desktopArtifactEnvSuffix = resolveDesktopArtifactSuffix(process.env);
 
-if (targetPlatform.os === "darwin" && process.env.ZCODE_ENABLE_MAC_SIGN === "1" && !macSigningIdentity) {
+if (
+  targetPlatform.os === "darwin" &&
+  process.env.ZCODE_ENABLE_MAC_SIGN === "1" &&
+  !macSigningIdentity
+) {
   throw new Error("YZCode macOS signing requires APPLE_SIGNING_IDENTITY or CSC_NAME");
 }
 
@@ -903,6 +907,18 @@ export default {
           },
         ]
       : []),
+    ...(targetPlatform.os === "darwin"
+      ? [
+          {
+            from: "build/yz-icon.icns",
+            to: "icon.icns",
+          },
+          {
+            from: "build/yz-installer.icns",
+            to: "icon_installer.icns",
+          },
+        ]
+      : []),
     {
       // App icon source is the YZ logo exported from the login-screen vector mark.
       from: "build/yz-512.png",
@@ -993,6 +1009,7 @@ export default {
       ? []
       : buildAttachmentFileAssociations(desktopProductIdentity.productName),
   mac: {
+    icon: "build/yz-icon.icns",
     minimumSystemVersion: "13.0.0",
     target: ["dmg", "zip"],
     category: "public.app-category.developer-tools",
@@ -1097,7 +1114,7 @@ export default {
     // 使用自定义安装背景图。
     background: "build/dmg_background.png",
     // 安装盘图标统一使用安装专用素材，避免复用应用图标导致安装识别度不足。
-    icon: "build/icon_installer.icns",
+    icon: "build/yz-installer.icns",
     contents: [
       // dmg-builder@1.2.5 的 dmgbuild 会对每个 type:"file" 条目执行 ditto <path>，
       // path 被当作真实源文件解析。.background.tiff / .VolumeIcon.icns 是 dmgbuild

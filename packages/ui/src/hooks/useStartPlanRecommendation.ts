@@ -83,15 +83,6 @@ export function useStartPlanRecommendation(
       }
       return choice === "confirm" ? candidate : selection;
     },
-    [
-      entitlementError,
-      entitlementSnapshot,
-      refresh,
-      intl,
-      requestChoice,
-      services,
-      surface,
-      view,
-    ],
+    [entitlementError, entitlementSnapshot, refresh, intl, requestChoice, services, surface, view],
   );
 }

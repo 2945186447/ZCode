@@ -288,9 +288,16 @@ export function GeneralSectionContent({
         await onIntegratedTerminalShellChange({ mode: "auto" });
         return;
       }
-      const option = visibleIntegratedTerminalShellOptions.find(
-        (candidate) => candidate.id === value,
-      );
+      const option =
+        integratedTerminalShellOptions.find((candidate) => candidate.id === value) ??
+        (integratedTerminalShell.mode === "shell" && value === integratedTerminalShell.id
+          ? {
+              dialect: integratedTerminalShell.dialect,
+              id: integratedTerminalShell.id,
+              label: integratedTerminalShell.label,
+              path: integratedTerminalShell.path,
+            }
+          : undefined);
       if (!option) {
         return;
       }
@@ -302,7 +309,7 @@ export function GeneralSectionContent({
         path: option.path,
       });
     },
-    [onIntegratedTerminalShellChange, visibleIntegratedTerminalShellOptions],
+    [integratedTerminalShell, integratedTerminalShellOptions, onIntegratedTerminalShellChange],
   );
 
   const [localHttpProxy, setLocalHttpProxy] = useState(httpProxy);

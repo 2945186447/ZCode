@@ -83,10 +83,9 @@ export function FeedbackSubmitForm({
   onCancel: () => void;
 }) {
   const { intl, locale } = useZCodeIntl();
-  const formatMessageImpl = intl.formatMessage;
   const formatMessage = useCallback(
-    (id: string, values?: Record<string, string>) => formatMessageImpl({ id }, values),
-    [formatMessageImpl],
+    (id: string, values?: Record<string, string>) => intl.formatMessage({ id }, values),
+    [intl],
   );
   const appliedDraftRef = useRef<FeedbackSubmitDraft | null>(null);
   const mountedRef = useRef(true);
@@ -270,7 +269,7 @@ export function FeedbackSubmitForm({
         targetSessionId: targetSessionIdRef.current,
         locale,
         copy: submissionCopy,
-        formatMessage: formatMessageImpl,
+        formatMessage: ({ id }, values) => formatMessage(id, values),
         onTicketCreated: shouldCloseOnTicketCreated
           ? () => {
               if (mountedRef.current) {

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="front" x2="1" y2="1">
+      <stop stop-color="#252729"/>
+      <stop offset=".55" stop-color="#131516"/>
+      <stop offset="1" stop-color="#090a0b"/>
+    </linearGradient>
+    <linearGradient id="top" x2="0" y2="1">
+      <stop stop-color="#282a2c"/>
+      <stop offset="1" stop-color="#111314"/>
+    </linearGradient>
+    <linearGradient id="side" x2="1" y2="0">
+      <stop stop-color="#17191a"/>
+      <stop offset="1" stop-color="#050607"/>
+    </linearGradient>
+    <filter id="shadow" x="-.2" y="-.2" width="1.4" height="1.5">
+      <feGaussianBlur stdDeviation="20"/>
+    </filter>
+  </defs>
+  <ellipse cx="510" cy="900" rx="390" ry="34" fill="#000" opacity=".42" filter="url(#shadow)"/>
+  <path d="M112 175Q120 150 155 150H840Q870 155 884 184L954 325H70Z" fill="url(#top)" stroke="#050607" stroke-width="12"/>
+  <path d="M70 325H954L906 868Q902 897 870 900H158Q126 896 122 866Z" fill="url(#front)" stroke="#070809" stroke-width="14"/>
+  <path d="M70 325H954" stroke="#3a3c3d" stroke-width="12" opacity=".7"/>
+  <path d="M70 339H954" stroke="#050607" stroke-width="8"/>
+  <path d="M165 355V840M858 355L820 858" stroke="#303233" stroke-width="3" opacity=".35"/>
+  <g transform="translate(282 387) scale(3.82)">
+    <path fill="#fff" d="M116 9H63L61 11L59 15V17H101L102 18L100 22L98 24L96 29L94 31L92 36L87 43L85 48L83 50L81 55L76 62L75 65H104L105 66V76L104 77H56L55 76L57 72L59 70L61 65L63 63L64 60L66 58L68 53L70 51L72 46L77 39L79 34L81 32L82 28H52L50 30L48 35L46 37L45 40L42 44L40 43L35 33L31 28H1L4 35L6 37L8 42L10 44L11 47L13 49L15 54L17 56L19 61L21 63L22 66L24 68L26 72L22 80L17 87L15 92L13 94L11 99L9 101L8 104H51L56 97L55 96H23L22 95L35 72L33 68L31 66L30 63L28 61L26 56L24 54L22 49L20 47L18 42L16 40L15 38L16 36H27L30 40L31 43L33 45L35 50L37 52L39 57L42 61L44 56L46 54L48 49L50 47L52 42L54 40L56 36H68L69 37L67 39L65 44L63 46L61 51L59 53L57 58L52 65L50 70L48 72L46 77L44 79L41 85H113V58H90L89 56Z"/>
+  </g>
+</svg>
